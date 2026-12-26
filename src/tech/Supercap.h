@@ -61,3 +61,55 @@ inline float tech_Supercap_socToOcv(float soc, const TechParams& tp) {
     float vmax2 = tp.V_max_per_cell * tp.V_max_per_cell;
     return sqrtf(vmin2 + soc / 100.0f * (vmax2 - vmin2));
 }
+
+// ============================================================
+// LOT (c) — AUTODÉCHARGE ET VIEILLISSEMENT PAR ESR — v2.6.0
+// ============================================================
+// Deux mécanismes propres au supercondensateur, absents de la v2.4.0 :
+//   1. il se DÉCHARGE tout seul (la tension baisse sans aucun courant) — un
+//      SoC « compté » dérive donc même au repos, et une ancre OCV prise après
+//      un repos prolongé lit une batterie… vide ;
+//   2. son vieillissement se lit sur l'ESR (elle monte), pas sur la capacité
+//      (elle bouge peu) — l'inverse d'une batterie.
+//
+// ⚠️ Constantes INDICATIVES (ordre de grandeur des EDLC) : à caler par mesure.
+// ============================================================
+
+/**
+ * @brief Autodécharge du supercondensateur (% de la capacité par jour).
+ *
+ * 5 %/jour à 25 °C, doublée tous les +10 °C (loi Q10 = 2, comme la plupart des
+ * fuites électrochimiques). Bornée à 100 %/jour.
+ *
+ * @param temp_c Température (°C)
+ */
+inline float tech_Supercap_selfDischargePctPerDay(float temp_c) {
+    if (!isfinite(temp_c)) return 5.0f;
+    float pct = 5.0f * powf(2.0f, (temp_c - 25.0f) / 10.0f);
+    if (!isfinite(pct) || pct < 0.0f) return 100.0f;   // échec fermé : on surestime
+    return (pct > 100.0f) ? 100.0f : pct;
+}
+
+/**
+ * @brief Facteur multiplicateur de l'ESR (1,0 = ESR d'origine).
+ *
+ * La résistance série croît avec la température (Arrhenius, ×2 par +20 °C
+ * au-dessus de 25 °C) et avec le cyclage (ordre de grandeur : +50 % pour
+ * 100 000 cycles). Les deux effets se multiplient.
+ *
+ * ⚠️ Un facteur de 2 signifie « ESR doublée » — c'est la limite d'usage
+ *    habituelle d'un supercondensateur, pas une fin de vie soudaine.
+ *
+ * @param temp_c Température (°C)
+ * @param cycles Nombre de cycles effectués
+ * @return facteur ≥ 1,0.
+ */
+inline float tech_Supercap_esrAgingFactor(float temp_c, uint32_t cycles) {
+    float f_T = 1.0f;
+    if (isfinite(temp_c) && temp_c > 25.0f) {
+        f_T = powf(2.0f, (temp_c - 25.0f) / 20.0f);
+        if (!isfinite(f_T)) f_T = 4.0f;
+    }
+    float f_cyc = 1.0f + 0.5f * ((float)cycles / 100000.0f);
+    return f_T * f_cyc;
+}

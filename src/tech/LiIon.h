@@ -230,3 +230,78 @@ inline BatteryTech tech_LiIon_autoDetectPick(float V_cell, float current) {
     }
     return TECH_LION;
 }
+
+// ============================================================
+// LOT (c) — SÉCURITÉ, PHASES DE CHARGE ET VIEILLISSEMENT SEI — v2.6.0
+// ============================================================
+// Trois choses que la v2.4.0 ne savait PAS dire sur un lithium-ion :
+//   1. à partir de quelle température le risque devient sérieux ;
+//   2. dans quelle phase de charge on se trouve (CC ou CV) ;
+//   3. à quelle vitesse la couche SEI pousse (vieillissement calendaire
+//      dépendant du SoC, que le modèle ignorait : il ne connaît que T).
+//
+// ⚠️ Les constantes ci-dessous sont des ORDRES DE GRANDEUR de la littérature,
+//    PAS des valeurs calées sur une installation. Elles servent à ORDONNER
+//    (plus chaud / plus chargé = pire), pas à prédire une durée de vie.
+// ============================================================
+
+/**
+ * @brief Risque d'emballement thermique [0 ; 1] à la température donnée.
+ *
+ * 0 en dessous de 45 °C, puis montée linéaire jusqu'à 1 à 80 °C.
+ * Un lithium-ion ne s'emballe pas à 45 °C — mais la marge de sécurité, elle,
+ * a déjà commencé à se réduire : c'est un indicateur de MARGE, pas d'incident.
+ */
+inline float tech_LiIon_thermalRunawayRisk(float temp_c) {
+    if (!isfinite(temp_c)) return 1.0f;      // échec fermé : on ne minimise pas
+    if (temp_c <= 45.0f) return 0.0f;
+    if (temp_c >= 80.0f) return 1.0f;
+    return (temp_c - 45.0f) / (80.0f - 45.0f);
+}
+
+/**
+ * @brief Phase de charge d'un lithium-ion (charge CC-CV).
+ *
+ * @param V_cell        Tension par cellule (V)
+ * @param current       Courant (A), > 0 en charge
+ * @param v_abs_per_cell Tension d'absorption par cellule (V)
+ * @param i_tail        Courant de queue (A) — en dessous, la charge est finie
+ * @return 0 = pas en charge, 1 = CC (courant plein), 2 = CV (tension tenue,
+ *         courant en queue de charge).
+ */
+inline uint8_t tech_LiIon_cccvPhase(float V_cell, float current,
+                                    float v_abs_per_cell, float i_tail) {
+    if (!(current > 0.0f)) return 0;
+    if (V_cell < v_abs_per_cell) return 1;            // CC : la tension monte
+    if (current <= i_tail) return 2;                  // CV : le courant s'effondre
+    return 1;                                         // seuil atteint, courant encore plein
+}
+
+/**
+ * @brief Vitesse RELATIVE de croissance de la couche SEI.
+ *
+ * La SEI (Solid Electrolyte Interphase) croît par réaction thermiquement
+ * activée, et PLUS VITE quand la batterie est chargée (le potentiel de l'anode
+ * s'éloigne de celui du lithium). Forme retenue :
+ *
+ *     f_T   = exp( −(Ea/R) · (1/T − 1/T25) )      Ea/R ≈ 5000 K (typique)
+ *     f_SoC = 0,5 + SoC/100                        (×0,5 à vide, ×1,5 à 100 %)
+ *     vitesse = f_T · f_SoC
+ *
+ * Normalisation : **1,00 à 25 °C et 50 % de SoC**.
+ *
+ * @param temp_c  Température (°C)
+ * @param soc_pct SoC (%)
+ * @return vitesse relative (sans dimension), ≥ 0.
+ */
+inline float tech_LiIon_seiRate(float temp_c, float soc_pct) {
+    if (!isfinite(temp_c) || !isfinite(soc_pct)) return 1.0f;
+    const float EA_OVER_R = 5000.0f;          // K — Ea ≈ 41,6 kJ/mol
+    float T_abs  = temp_c + 273.15f;
+    float T25    = 298.15f;
+    if (T_abs < 150.0f) T_abs = 150.0f;       // garde : pas de division par ~0
+    float f_T = expf(-EA_OVER_R * (1.0f / T_abs - 1.0f / T25));
+    if (!isfinite(f_T)) return 1.0f;
+    float s = constrain(soc_pct, 0.0f, 100.0f) / 100.0f;
+    return f_T * (0.5f + s);
+}

@@ -73,3 +73,57 @@ inline bool tech_LiFePO4_autoDetectMatch(float V_cell) {
     float slope = (V_check - V_cell) / 0.1f;
     return fabsf(slope) < 0.5f;
 }
+
+// ============================================================
+// LOT (c) — CONFIANCE DE PLATEAU ET RISQUE DE PLATING — v2.6.0
+// ============================================================
+// Ce que la v2.4.0 ne savait PAS faire : dire QUAND une mesure d'OCV est
+// crédible sur un LiFePO4. Son plateau est si plat (3,20–3,30 V sur ~70 % de
+// la capacité) qu'une variation de 10 mV y vaut des dizaines de points de SoC :
+// une ancre OCV y est presque sans information, alors que le modèle la traite
+// comme une mesure franche.
+// ============================================================
+
+/**
+ * @brief Confiance [0 ; 1] à accorder à une ancre OCV à cette tension.
+ *
+ * On mesure la PENTE de la table : on avance de 10 points de SoC et on regarde
+ * de combien la tension bouge, puis on ramène à l'unité de SoC (×10), comme
+ * le fait `tech_LiFePO4_autoDetectMatch()` :
+ *     pente = (V(s + 10 %) − V(s)) / 0,1      [V par unité de SoC, 0..1]
+ *     confiance = 1 / (1 + |pente| / 0,5)
+ *
+ * Repères sur la table LiFePO4 actuelle :
+ *     pente 0,2 (la plus plate : 3,25–3,35 V) -> confiance 0,71
+ *     pente 0,5 (seuil d'auto-détection)      -> confiance 0,50
+ *     pente 2,0 (zone pentue, 3,45–3,60 V)    -> confiance 0,20
+ *
+ * ⚠️ Le maximum RÉEL de la table est 0,71, pas 1,00 : le plateau du LiFePO4
+ *    n'est pas parfaitement plat (50 mV sur 50 points de SoC). Une ancre OCV
+ *    de LiFePO4 ne mérite donc jamais une confiance totale.
+ *
+ * @param V_cell Tension par cellule (V)
+ * @return 0 si la tension sort de la plage LiFePO4 (3,0–3,6 V/cell).
+ */
+inline float tech_LiFePO4_plateauConfidence(float V_cell) {
+    if (V_cell < 3.0f || V_cell > 3.6f) return 0.0f;
+    float soc_est = ocvTableInterp(OCV_LIFEPO4, 7, V_cell);
+    float V_check = ocvTableInterpInverse(OCV_LIFEPO4, 7, soc_est + 10.0f);
+    float pente = fabsf((V_check - V_cell) / 0.1f);
+    return 1.0f / (1.0f + pente / 0.5f);
+}
+
+/**
+ * @brief Risque de dépôt de lithium (lithium plating) en charge.
+ *
+ * Un LiFePO4 chargé sous 0 °C dépose du lithium métallique sur l'anode : le
+ * lithium ne s'insère plus, il se plaque — perte irréversible ET risque de
+ * court-circuit. Critère retenu : CHARGE (I > 0) à température négative.
+ *
+ * @param temp_c  Température (°C)
+ * @param current Courant (A), > 0 en charge
+ * @return true si la charge est dangereuse à cette température.
+ */
+inline bool tech_LiFePO4_platingRisk(float temp_c, float current) {
+    return (current > 0.0f) && (temp_c < 0.0f);
+}

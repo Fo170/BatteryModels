@@ -53,3 +53,21 @@ inline float tech_NiFe_ocvToSoc(float V_cell, const TechParams& tp) {
 inline float tech_NiFe_socToOcv(float soc, const TechParams& tp) {
     return ocvFromSocPoly(tp.ocv, soc);
 }
+
+// ============================================================
+// LOT (c) — INCERTITUDE D'ANCRE OCV — v2.6.0
+// ============================================================
+// `tech_NiFe_ocvReliable()` dit déjà « NON » : l'OCV ne sert pas d'ancre. Mais
+// un « non » binaire ne dit pas COMBIEN l'OCV est mauvaise. Or un arbitre
+// (`EstimateArbiter`) et un validateur de segment ont besoin d'un NOMBRE : une
+// ancre incertaine de 15 points de SoC n'a pas le poids d'une ancre à 1 point.
+// ============================================================
+
+/**
+ * @brief Incertitude (en POINTS de SoC) à donner à une ancre OCV de NiFe.
+ *
+ * La courbe OCV du NiFe est plate ET dépend de l'état de charge antérieur :
+ * 15 points est un ordre de grandeur prudent, à utiliser comme `u_ancre` dans
+ * `SegmentValidator` / `EstimateArbiter` plutôt que de désactiver l'ancre.
+ */
+inline float tech_NiFe_ocvAnchorUncertaintyPct() { return 15.0f; }

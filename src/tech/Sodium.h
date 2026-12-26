@@ -71,3 +71,20 @@ inline float tech_Sodium_socToOcv(float soc, const TechParams&) {
 inline bool tech_Sodium_autoDetectMatch(float V_cell) {
     return (V_cell >= 2.0f && V_cell <= 4.0f);
 }
+
+// ============================================================
+// LOT (c) — INCERTITUDE D'ANCRE OCV — v2.6.0
+// ============================================================
+// Même raison que le NiFe (cf. tech/NiFe.h) : `tech_Sodium_ocvReliable()` dit
+// « NON », mais ni l'arbitre ni le validateur de segment ne savent travailler
+// avec un booléen — il leur faut une incertitude en POINTS de SoC.
+// ============================================================
+
+/**
+ * @brief Incertitude (en POINTS de SoC) à donner à une ancre OCV de sodium-ion.
+ *
+ * Moins mauvaise que le NiFe (la courbe existe et est monotone) mais elle
+ * dépend de l'électrolyte et de l'historique : 10 points, ordre de grandeur
+ * prudent à utiliser comme `u_ancre`.
+ */
+inline float tech_Sodium_ocvAnchorUncertaintyPct() { return 10.0f; }

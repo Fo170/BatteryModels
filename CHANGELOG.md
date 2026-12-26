@@ -2,6 +2,55 @@
 
 All notable changes to this project are documented here.
 
+## [2.6.0] - 2026-12-26 — lot (c) : LiFePO4, Li-ion, NiFe/sodium, supercondensateur
+
+### Ajouté — LiFePO4 (`tech/LiFePO4.h`)
+
+- `tech_LiFePO4_plateauConfidence(V_cell)` — **confiance [0 ; 1] d'une ancre
+  OCV** d'après la pente de la table : `1 / (1 + |pente| / 0,5)`. Le plateau
+  du LiFePO4 (≈ 3,20–3,30 V sur ~70 % de la capacité) rendait une ancre OCV
+  presque sans information, traitée comme une mesure franche. 1,00 sur le
+  plateau, 0,50 à la pente du seuil d'auto-détection, 0 hors plage.
+- `tech_LiFePO4_platingRisk(temp_c, current)` — **dépôt de lithium** : charge
+  (I > 0) sous 0 °C.
+
+### Ajouté — Li-ion (`tech/LiIon.h`)
+
+- `tech_LiIon_thermalRunawayRisk(temp_c)` — marge thermique [0 ; 1] : 0 jusqu'à
+  45 °C, 1 à 80 °C (indicateur de MARGE, pas d'incident).
+- `tech_LiIon_cccvPhase(V_cell, I, v_abs_per_cell, i_tail)` — phase de charge :
+  0 = repos, 1 = CC, 2 = CV.
+- `tech_LiIon_seiRate(temp_c, soc_pct)` — **vitesse relative de croissance SEI**
+  `f_T · (0,5 + SoC/100)`, `Ea/R ≈ 5000 K`, normalisée à 1,00 pour 25 °C / 50 %.
+  C'est le vieillissement calendaire **fonction du SoC** qui manquait (le modèle
+  ne connaissait que la température).
+
+### Ajouté — NiFe et sodium (`tech/NiFe.h`, `tech/Sodium.h`)
+
+- `tech_NiFe_ocvAnchorUncertaintyPct()` = 15 points de SoC,
+  `tech_Sodium_ocvAnchorUncertaintyPct()` = 10.
+  `ocvReliable()` disait « non » (booléen) ; un arbitre ou un validateur de
+  segment a besoin d'un **nombre** : une ancre à 15 points n'a pas le poids
+  d'une ancre à 1 point.
+
+### Ajouté — supercondensateur (`tech/Supercap.h`)
+
+- `tech_Supercap_selfDischargePctPerDay(temp_c)` — 5 %/jour à 25 °C, ×2 par
+  +10 °C (Q10 = 2), borné à 100 %.
+- `tech_Supercap_esrAgingFactor(temp_c, cycles)` — facteur d'ESR (1,0 = ESR
+  d'origine) : ×2 par +20 °C au-dessus de 25 °C, ×(1 + 0,5·cycles/100 000).
+  Le vieillissement d'un EDLC se lit sur l'**ESR**, pas sur la capacité.
+
+⚠️ Constantes **indicatives** (ordres de grandeur de la littérature / pratique),
+sauf `tech_Pb_*` du lot (b) dont `I_ref` est calé. Elles servent à ORDONNER
+(plus chaud / plus chargé = pire), pas à prédire une durée de vie.
+
+### Vérifié
+
+- 22 assertions du lot (bornes, monotonies, normalisation, échec fermé, NaN) : **TOUT OK**.
+- Non-régression : sortie **identique au bit près** à la v2.3.0 pour les 20 technos.
+- `pio run` (ESP8266 `d1_mini`) : SUCCESS.
+
 ## [2.5.0] - 2026-12-26 — lot (b) : gazage du plomb, fin de charge NiMH/NiCd
 
 ### Ajouté — plomb (`tech/Pb.h`)
