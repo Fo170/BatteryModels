@@ -249,6 +249,36 @@ inline float techSeiRate(BatteryTech t, float temp_c, float soc_pct) {
     }
 }
 
+/**
+ * @brief Ancre de SoC BASSE (coupure atteinte en décharge) — technologies SANS
+ *        OCV fiable seulement.
+ *
+ * v2.10.0 — NiFe et sodium : leur OCV est déclarée inexploitable
+ * (`techOcvReliable() == false`), les segments ancrés sur l'OCV sont désactivés,
+ * donc le SoC n'a plus d'ancre. La coupure et la fin de charge, elles, ne
+ * dépendent pas de l'OCV : ce sont les deux ancres de repli.
+ *
+ * @return false pour toute technologie dont l'OCV est fiable (elle n'a pas
+ *         besoin de cette ancre de repli).
+ */
+inline bool techEmptyAnchor(BatteryTech t, float V_cell, float I, float v_min_per_cell) {
+    switch (t) {
+        case TECH_NIFE:   return tech_NiFe_emptyAnchor(V_cell, I, v_min_per_cell);
+        case TECH_SODIUM: return tech_Sodium_emptyAnchor(V_cell, I, v_min_per_cell);
+        default:          return false;
+    }
+}
+
+/** @brief Ancre de SoC HAUTE (fin de charge) — NiFe et sodium seulement. */
+inline bool techFullAnchor(BatteryTech t, float V_cell, float I,
+                           float v_max_per_cell, float i_tail) {
+    switch (t) {
+        case TECH_NIFE:   return tech_NiFe_fullAnchor(V_cell, I, v_max_per_cell, i_tail);
+        case TECH_SODIUM: return tech_Sodium_fullAnchor(V_cell, I, v_max_per_cell, i_tail);
+        default:          return false;
+    }
+}
+
 /** @brief Le lithium est-il la chimie de cette technologie ? (Li-ion, LFP, LTO) */
 inline bool techIsLithium(BatteryTech t) {
     switch (t) {

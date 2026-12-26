@@ -71,3 +71,68 @@ inline float tech_NiFe_socToOcv(float soc, const TechParams& tp) {
  * `SegmentValidator` / `EstimateArbiter` plutôt que de désactiver l'ancre.
  */
 inline float tech_NiFe_ocvAnchorUncertaintyPct() { return 15.0f; }
+
+// ============================================================
+// ÉTAPE NiFe — ANCRE DE SoC SANS OCV — v2.10.0
+// ============================================================
+// `tech_NiFe_ocvReliable()` dit NON : la courbe OCV du NiFe est plate ET
+// dépend de l'historique. Conséquence mesurée : les segments ancrés sur l'OCV
+// sont désactivés (`ocv_segment_allowed = false`), donc `C_hat` ne s'apprend
+// pas — et le SoC n'a plus AUCUNE ancre.
+//
+// Les deux ancres qui restent, elles, ne dépendent pas de l'OCV :
+//   • BASSE : la tension de coupure ATTEINTE EN DÉCHARGE -> SoC = 0 % ;
+//   • HAUTE : la fin de charge (tension max + courant de queue) -> SoC = 100 %.
+// C'est exactement ce que fait `syncToEmpty()` / `syncToFull()` de
+// BatteryKalman : ici on dit QUAND les déclencher.
+//
+// L'appoint d'électrolyte : sur un NiFe, la surcharge électrolyse l'eau. Le
+// niveau baisse à chaque heure de surcharge — l'appoint est un entretien
+// périodique, pas une panne.
+// ============================================================
+
+/**
+ * @brief Ancre BASSE : la batterie est-elle vide (coupure atteinte) ?
+ *
+ * @param V_cell          Tension par cellule (V)
+ * @param I               Courant (A), < 0 en décharge
+ * @param v_min_per_cell  Tension de coupure par cellule (V) — `V_min_per_cell`
+ * @return true si EN DÉCHARGE et à la coupure (à 20 mV près).
+ *
+ * ⚠️ Hors décharge, la tension remonte : une lecture basse au repos n'est PAS
+ *    une coupure (la condition `I < 0` est ce qui distingue les deux).
+ */
+inline bool tech_NiFe_emptyAnchor(float V_cell, float I, float v_min_per_cell) {
+    if (!(I < 0.0f)) return false;
+    return V_cell <= (v_min_per_cell + 0.02f);
+}
+
+/**
+ * @brief Ancre HAUTE : la charge est-elle finie ?
+ *
+ * @param V_cell          Tension par cellule (V)
+ * @param I               Courant (A), > 0 en charge
+ * @param v_max_per_cell  Tension de fin de charge par cellule (V)
+ * @param i_tail          Courant de queue (A) — en dessous, la charge est finie
+ * @return true si EN CHARGE, à la tension max, et courant de queue atteint.
+ */
+inline bool tech_NiFe_fullAnchor(float V_cell, float I,
+                                 float v_max_per_cell, float i_tail) {
+    if (!(I > 0.0f)) return false;
+    if (V_cell < (v_max_per_cell - 0.02f)) return false;
+    return I <= i_tail;
+}
+
+/**
+ * @brief L'appoint d'électrolyte est-il dû (heures de surcharge cumulées) ?
+ *
+ * Sur un NiFe, chaque heure de surcharge électrolyse l'eau. Ordre de grandeur
+ * d'entretien : **500 h** de charge cumulée (indicatif, dépend du courant de
+ * fin de charge).
+ *
+ * @param hours_charged Heures cumulées de CHARGE (pas de décharge)
+ */
+inline bool tech_NiFe_electrolyteTopUpDue(float hours_charged) {
+    if (!isfinite(hours_charged)) return false;
+    return hours_charged >= 500.0f;
+}

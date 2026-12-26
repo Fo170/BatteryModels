@@ -2,6 +2,40 @@
 
 All notable changes to this project are documented here.
 
+## [2.10.0] - 2026-12-26 — étape NiFe/Sodium : ancres de SoC SANS OCV
+
+### Le problème
+
+`tech_NiFe_ocvReliable()` et `tech_Sodium_ocvReliable()` disent NON : leur OCV
+est plate et dépend de l'historique. Les segments ancrés sur l'OCV sont donc
+désactivés (`ocv_segment_allowed = false`), `C_hat` ne s'apprend pas — **et le
+SoC n'a plus aucune ancre**. L'incertitude d'ancre (15 / 10 pts, v2.6.0) disait
+combien l'OCV est mauvaise ; elle ne remplace pas une ancre.
+
+### Ajouté — les deux ancres qui ne dépendent pas de l'OCV
+
+- **`tech_NiFe_emptyAnchor(V_cell, I, v_min_per_cell)`** et
+  **`tech_Sodium_emptyAnchor(...)`** — ancre **BASSE** : tension de coupure
+  atteinte **en décharge** ⇒ SoC = 0 %. ⚠️ La condition `I < 0` est ce qui
+  distingue une coupure d'une lecture basse au repos (la tension remonte).
+  Tolérance : ±20 mV (NiFe), ±50 mV (sodium, courbe plus raide en fin de
+  décharge donc plus bruitée).
+- **`tech_NiFe_fullAnchor(V_cell, I, v_max_per_cell, i_tail)`** et
+  **`tech_Sodium_fullAnchor(...)`** — ancre **HAUTE** : en charge, à la tension
+  max, courant de queue atteint ⇒ SoC = 100 %.
+- **`tech_NiFe_electrolyteTopUpDue(hours_charged)`** — appoint d'électrolyte :
+  sur un NiFe, chaque heure de surcharge électrolyse l'eau. Ordre de grandeur :
+  **500 h** de charge cumulées.
+- **`techEmptyAnchor(tech, …)` / `techFullAnchor(tech, …)`** (TechRegistry) —
+  aiguillage : **NiFe et sodium seulement**, `false` pour toute technologie dont
+  l'OCV est fiable (elle n'a pas besoin de cette ancre de repli).
+
+### Vérifié
+
+- Assertions de l'étape : **TOUT OK**.
+- Non-régression : sortie identique au bit près à la v2.3.0 (20 technos).
+- `pio run` (ESP8266) : SUCCESS.
+
 ## [2.9.0] - 2026-12-26 — étape Nickel : surcharge NiMH, effet mémoire NiCd
 
 ### Ajouté — NiMH (`tech/NiMh.h`)

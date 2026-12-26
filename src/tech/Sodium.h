@@ -88,3 +88,45 @@ inline bool tech_Sodium_autoDetectMatch(float V_cell) {
  * prudent à utiliser comme `u_ancre`.
  */
 inline float tech_Sodium_ocvAnchorUncertaintyPct() { return 10.0f; }
+
+// ============================================================
+// ÉTAPE SODIUM — ANCRE DE SoC SANS OCV — v2.10.0
+// ============================================================
+// Même situation que le NiFe (cf. tech/NiFe.h) : `tech_Sodium_ocvReliable()`
+// dit NON (la courbe dépend de l'électrolyte et de l'historique), les segments
+// OCV sont désactivés, et le SoC n'a plus d'ancre. Les deux ancres qui restent
+// ne dépendent pas de l'OCV : la COUPURE en décharge (SoC = 0 %) et la FIN DE
+// CHARGE (SoC = 100 %).
+//
+// Bande de tolérance plus large que le NiFe (±50 mV/cell) : la courbe du
+// sodium-ion est plus raide en fin de décharge, donc plus bruitée.
+// ============================================================
+
+/**
+ * @brief Ancre BASSE : la batterie est-elle vide (coupure atteinte) ?
+ *
+ * @param V_cell          Tension par cellule (V)
+ * @param I               Courant (A), < 0 en décharge
+ * @param v_min_per_cell  Tension de coupure par cellule (V)
+ * @return true si EN DÉCHARGE et à la coupure (à 50 mV près).
+ */
+inline bool tech_Sodium_emptyAnchor(float V_cell, float I, float v_min_per_cell) {
+    if (!(I < 0.0f)) return false;
+    return V_cell <= (v_min_per_cell + 0.05f);
+}
+
+/**
+ * @brief Ancre HAUTE : la charge est-elle finie ?
+ *
+ * @param V_cell          Tension par cellule (V)
+ * @param I               Courant (A), > 0 en charge
+ * @param v_max_per_cell  Tension de fin de charge par cellule (V)
+ * @param i_tail          Courant de queue (A)
+ * @return true si EN CHARGE, à la tension max (à 50 mV près), courant de queue atteint.
+ */
+inline bool tech_Sodium_fullAnchor(float V_cell, float I,
+                                   float v_max_per_cell, float i_tail) {
+    if (!(I > 0.0f)) return false;
+    if (V_cell < (v_max_per_cell - 0.05f)) return false;
+    return I <= i_tail;
+}
