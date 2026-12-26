@@ -165,3 +165,68 @@ static const TechParams TECH_PARAMS_LCO BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — LITHIUM-ION (LION / LIPO / LMNO / NMC / NCA / LCO) — v2.4.0
+// ============================================================
+// Six technologies partagent ce fichier : leurs tables OCV diffèrent (d'où le
+// paramètre `BatteryTech t`), mais leur comportement est le même.
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — 3,6 (NMC/NCA) ou 3,7 (LiPo/LMNO/LCO). */
+inline float tech_LiIon_nominalVoltagePerCell(BatteryTech t) {
+    switch (t) {
+        case TECH_LION:
+        case TECH_NMC:
+        case TECH_NCA: return 3.6f;
+        default:       return 3.7f;   // LIPO, LMNO, LCO
+    }
+}
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (lithium : oui) */
+inline bool tech_LiIon_ocvReliable() { return true; }
+
+/** @brief Courant de référence Peukert (A) — lithium : C/1. */
+inline float tech_LiIon_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — table 9 points de la variante. */
+inline float tech_LiIon_ocvToSoc(BatteryTech t, float V_cell, const TechParams&) {
+    switch (t) {
+        case TECH_LION: return ocvTableInterp(OCV_LION, 9, V_cell);
+        case TECH_LIPO: return ocvTableInterp(OCV_LIPO, 9, V_cell);
+        case TECH_LMNO: return ocvTableInterp(OCV_LMNO, 9, V_cell);
+        case TECH_NMC:  return ocvTableInterp(OCV_NMC,  9, V_cell);
+        case TECH_NCA:  return ocvTableInterp(OCV_NCA,  9, V_cell);
+        default:        return ocvTableInterp(OCV_LCO,  9, V_cell);
+    }
+}
+
+/** @brief SoC % -> OCV (V/cell) — table 9 points de la variante. */
+inline float tech_LiIon_socToOcv(BatteryTech t, float soc, const TechParams&) {
+    switch (t) {
+        case TECH_LION: return ocvTableInterpInverse(OCV_LION, 9, soc);
+        case TECH_LIPO: return ocvTableInterpInverse(OCV_LIPO, 9, soc);
+        case TECH_LMNO: return ocvTableInterpInverse(OCV_LMNO, 9, soc);
+        case TECH_NMC:  return ocvTableInterpInverse(OCV_NMC,  9, soc);
+        case TECH_NCA:  return ocvTableInterpInverse(OCV_NCA,  9, soc);
+        default:        return ocvTableInterpInverse(OCV_LCO,  9, soc);
+    }
+}
+
+/** @brief Signature d'auto-détection : lithium = tension haute (>= 3,8 V/cell). */
+inline bool tech_LiIon_autoDetectMatch(float V_cell) { return V_cell >= 3.8f; }
+
+/**
+ * @brief Choix de la variante lithium d'après la tension et le courant.
+ * @return LMNO au-dessus de 4,25 V/cell ; LIPO si en charge (> 0,5 A) et
+ *         table Li-ion > 90 % sous 4,15 V/cell ; LION sinon.
+ */
+inline BatteryTech tech_LiIon_autoDetectPick(float V_cell, float current) {
+    if (V_cell > 4.25f) return TECH_LMNO;
+    if (current > 0.5f) {
+        float soc_est = ocvTableInterp(OCV_LION, 9, V_cell);
+        if (soc_est > 90.0f && V_cell < 4.15f) return TECH_LIPO;
+    }
+    return TECH_LION;
+}

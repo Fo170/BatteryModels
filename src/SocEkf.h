@@ -8,7 +8,7 @@
 #pragma once
 
 #include "BatteryModelsCore.h"
-#include "BatteryModel.h"
+#include "BatteryModelPhy.h"
 
 // ============================================================
 // EKF d'état — estimation du SoC (phase 6, v1.6.6)

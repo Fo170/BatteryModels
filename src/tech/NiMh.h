@@ -21,3 +21,28 @@ static const TechParams TECH_PARAMS_NIMH BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman (petite capacité → seuil ΔAh relatif 1%)
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — NICKEL-MÉTAL-HYDRURE (NiMH) — v2.4.0
+// ============================================================
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — NiMH : 1,2 V. */
+inline float tech_NiMh_nominalVoltagePerCell() { return 1.2f; }
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (NiMH : oui, courbe plate mais monotone) */
+inline bool tech_NiMh_ocvReliable() { return true; }
+
+/** @brief Courant de référence Peukert (A) — C/1. */
+inline float tech_NiMh_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — polynôme quadratique du NiMH. */
+inline float tech_NiMh_ocvToSoc(float V_cell, const TechParams& tp) {
+    return ocvSocFromPoly(tp.ocv, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — polynôme quadratique du NiMH. */
+inline float tech_NiMh_socToOcv(float soc, const TechParams& tp) {
+    return ocvFromSocPoly(tp.ocv, soc);
+}

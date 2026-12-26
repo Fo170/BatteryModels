@@ -21,3 +21,29 @@ static const TechParams TECH_PARAMS_UNKNOWN BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — INCONNU (défaut) — v2.4.0
+// ============================================================
+// Technologie non identifiée : comportement NEUTRE, identique à la branche
+// `default:` de la v2.3.0. Formules IDENTIQUES — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — 2,0 V par défaut. */
+inline float tech_Unknown_nominalVoltagePerCell() { return 2.0f; }
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (défaut : oui) */
+inline bool tech_Unknown_ocvReliable() { return true; }
+
+/** @brief Courant de référence Peukert (A) — C/1 par défaut. */
+inline float tech_Unknown_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — polynôme quadratique (défaut). */
+inline float tech_Unknown_ocvToSoc(float V_cell, const TechParams& tp) {
+    return ocvSocFromPoly(tp.ocv, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — polynôme quadratique (défaut). */
+inline float tech_Unknown_socToOcv(float soc, const TechParams& tp) {
+    return ocvFromSocPoly(tp.ocv, soc);
+}

@@ -22,3 +22,33 @@ static const TechParams TECH_PARAMS_ALKALINE BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman (décharge seule, seuil ΔAh relatif 1%)
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — ALKALINE (primaire) — v2.4.0
+// ============================================================
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — alcaline : 1,5 V. */
+inline float tech_Alkaline_nominalVoltagePerCell() { return 1.5f; }
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (alcaline : oui) */
+inline bool tech_Alkaline_ocvReliable() { return true; }
+
+/**
+ * @brief Courant de référence Peukert (A) — C/1.
+ *
+ * ⚠️ Pile PRIMAIRE (`is_rechargeable = false`) : il n'y a pas de charge, donc
+ *    la notion de courant de référence n'a de sens que pour la décharge.
+ */
+inline float tech_Alkaline_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — polynôme quadratique de l'alcaline. */
+inline float tech_Alkaline_ocvToSoc(float V_cell, const TechParams& tp) {
+    return ocvSocFromPoly(tp.ocv, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — polynôme quadratique de l'alcaline. */
+inline float tech_Alkaline_socToOcv(float soc, const TechParams& tp) {
+    return ocvFromSocPoly(tp.ocv, soc);
+}

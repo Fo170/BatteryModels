@@ -34,3 +34,33 @@ static const TechParams TECH_PARAMS_LTO BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — LTO (Li-Titanate) — v2.4.0
+// ============================================================
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — LTO : 2,4 V. */
+inline float tech_LTO_nominalVoltagePerCell() { return 2.4f; }
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (LTO : oui) */
+inline bool tech_LTO_ocvReliable() { return true; }
+
+/** @brief Courant de référence Peukert (A) — lithium : C/1. */
+inline float tech_LTO_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — table 9 points du LTO. */
+inline float tech_LTO_ocvToSoc(float V_cell, const TechParams&) {
+    return ocvTableInterp(OCV_LTO, 9, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — table 9 points du LTO. */
+inline float tech_LTO_socToOcv(float soc, const TechParams&) {
+    return ocvTableInterpInverse(OCV_LTO, 9, soc);
+}
+
+/** @brief Signature d'auto-détection : LTO = tension très basse (1,8–2,9 V/cell). */
+inline bool tech_LTO_autoDetectMatch(float V_cell) {
+    return (V_cell >= 1.8f && V_cell <= 2.9f);
+}

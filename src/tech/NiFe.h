@@ -23,3 +23,33 @@ static const TechParams TECH_PARAMS_NIFE BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman (pas de segment OCV)
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — NICKEL-FER (NiFe / Edison) — v2.4.0
+// ============================================================
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — NiFe : 1,2 V. */
+inline float tech_NiFe_nominalVoltagePerCell() { return 1.2f; }
+
+/**
+ * @brief L'OCV est-il exploitable comme ancre de SoC ? — NON pour le NiFe.
+ *
+ * La courbe OCV du NiFe est plate ET dépend de l'état de charge antérieur :
+ * les segments ancrés sur l'OCV sont désactivés (`ocv_segment_allowed = false`).
+ */
+inline bool tech_NiFe_ocvReliable() { return false; }
+
+/** @brief Courant de référence Peukert (A) — NiFe : C/20 (comme le plomb). */
+inline float tech_NiFe_peukertIref(float c_nominal) { return c_nominal / 20.0f; }
+
+/** @brief OCV (V/cell) -> SoC % — polynôme quadratique du NiFe. */
+inline float tech_NiFe_ocvToSoc(float V_cell, const TechParams& tp) {
+    return ocvSocFromPoly(tp.ocv, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — polynôme quadratique du NiFe. */
+inline float tech_NiFe_socToOcv(float soc, const TechParams& tp) {
+    return ocvFromSocPoly(tp.ocv, soc);
+}

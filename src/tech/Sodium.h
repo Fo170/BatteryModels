@@ -34,3 +34,40 @@ static const TechParams TECH_PARAMS_SODIUM BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman (pas de segment OCV)
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — SODIUM-ION (Na-ion) — v2.4.0
+// ============================================================
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — sodium-ion : 3,0 V. */
+inline float tech_Sodium_nominalVoltagePerCell() { return 3.0f; }
+
+/**
+ * @brief L'OCV est-il exploitable comme ancre de SoC ? — NON pour le sodium.
+ *
+ * La courbe OCV du sodium-ion dépend trop de l'électrolyte et de l'historique
+ * pour servir d'ancre : les segments ancrés sur l'OCV sont désactivés
+ * (`ocv_segment_allowed = false` dans TechParams), donc `C_hat` ne s'apprend
+ * pas par ce chemin.
+ */
+inline bool tech_Sodium_ocvReliable() { return false; }
+
+/** @brief Courant de référence Peukert (A) — C/1. */
+inline float tech_Sodium_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — table 9 points du sodium-ion. */
+inline float tech_Sodium_ocvToSoc(float V_cell, const TechParams&) {
+    return ocvTableInterp(OCV_SODIUM, 9, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — table 9 points du sodium-ion. */
+inline float tech_Sodium_socToOcv(float soc, const TechParams&) {
+    return ocvTableInterpInverse(OCV_SODIUM, 9, soc);
+}
+
+/** @brief Signature d'auto-détection : sodium = 2,0–4,0 V/cell (test en dernier). */
+inline bool tech_Sodium_autoDetectMatch(float V_cell) {
+    return (V_cell >= 2.0f && V_cell <= 4.0f);
+}

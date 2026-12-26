@@ -17,7 +17,7 @@
 //   tech/LTO.h                 LTO (+ table OCV)
 //   tech/Sodium.h              Sodium-Ion (+ table OCV)
 //   tech/NiFe.h · NiMh.h · NiCd.h · NiZn.h · Alkaline.h · Supercap.h
-//   BatteryModel.h             classe BatteryModel (modèle physique)
+//   BatteryModelPhy.h          classe BatteryModel (modèle physique COMMUN)
 //   RlsIdentifier.h            AFFRLS (R0/R1/tau1)
 //   SocEkf.h                   EKF d'état [SoC, V1, V2]
 //
@@ -35,14 +35,22 @@
 // Les 136 vérifications des tests hôte passent SANS modification du test.
 //
 // ⚠️ Synchronisation amont MANUELLE désormais — voir FORK.md.
+//
+// v2.4.0 — DÉCOUPAGE PAR TECHNOLOGIE
+// -----------------------------------
+// `BatteryModel.h` est renommé `BatteryModelPhy.h` : il ne contient plus que le
+// modèle physique COMMUN. Chaque `tech/<Famille>.h` porte en plus le
+// COMPORTEMENT de sa technologie (tension nominale, OCV<->SoC, courant de
+// référence Peukert, fiabilité de l'OCV, signature d'auto-détection) et c'est
+// `tech/TechRegistry.h` qui aiguille. Aucune formule modifiée.
 // ============================================================
 
 #ifndef BATTERY_MODELS_H
 #define BATTERY_MODELS_H
 
 #include "BatteryModelsCore.h"     // enums, macros, structs (dont __BATTERYMODELS_H_VERSION__)
-#include "tech/TechRegistry.h"     // tables + TechParams + techParamsCopy()
-#include "BatteryModel.h"          // classe BatteryModel
+#include "tech/TechRegistry.h"     // tables + TechParams + comportement par techno
+#include "BatteryModelPhy.h"       // classe BatteryModel (modèle physique commun)
 #include "RlsIdentifier.h"         // AFFRLS
 #include "SocEkf.h"                // EKF d'état
 

@@ -12,7 +12,7 @@
 #define BATTERY_MODELS_CORE_H
 
 // Version de la librairie (source UNIQUE — agrégée par src/liste_lib.h)
-#define __BATTERYMODELS_H_VERSION__ "2.3.0"
+#define __BATTERYMODELS_H_VERSION__ "2.4.0"
 
 /*
   BatteryModels v1.6.0 - Modèles paramétriques avancés pour batteries
@@ -303,5 +303,109 @@ struct TechParams {
     DetectionConfig detect;      // Seuils de détection par technologie
     KalmanTuning    kalman;      // Réglages Kalman par technologie
 };
+
+// ============================================================
+// v2.4.0 — SOCLE OCV PARTAGÉ (fonctions LIBRES, hors classe)
+// ============================================================
+// Ces quatre fonctions étaient des méthodes PRIVÉES de `BatteryModel`.
+// Elles sont désormais libres et `inline` pour que les fichiers `tech/*.h`
+// (spécifiques à chaque technologie) puissent les utiliser sans dépendre de
+// la classe : `BatteryModelPhy` reste le modèle COMMUN, chaque `tech/<Tech>.h`
+// porte le comportement de SA technologie.
+//
+// ⚠️ Les formules sont IDENTIQUES à la v2.3.0, à la ligne près : seule leur
+//    domiciliation change (vérifié par comparaison numérique des 20 technos).
+
+/** @brief Lecture d'un float d'une table 2D, PROGMEM-safe. */
+inline float battReadTableFloat(const float (*tbl)[2], int row, int col) {
+    return BATT_READ_FLOAT(&tbl[row][col]);
+}
+
+/**
+ * @brief Interpolation OCV → SoC% dans une table `[n][2]` (V/cell, SoC%).
+ * @return 50.0f si la table est invalide (valeur neutre historique).
+ */
+inline float ocvTableInterp(const float (*tbl)[2], int n, float V_cell) {
+    if (n <= 0 || tbl == nullptr) return 50.0f;
+
+    float v0 = battReadTableFloat(tbl, 0, 0);
+    float s0 = battReadTableFloat(tbl, 0, 1);
+    if (V_cell >= v0) return s0;
+
+    float vLast = battReadTableFloat(tbl, n - 1, 0);
+    float sLast = battReadTableFloat(tbl, n - 1, 1);
+    if (V_cell <= vLast) return sLast;
+
+    for (int i = 0; i < n - 1; i++) {
+        float vi = battReadTableFloat(tbl, i, 0);
+        float vi1 = battReadTableFloat(tbl, i + 1, 0);
+        if (V_cell <= vi && V_cell >= vi1) {
+            float si = battReadTableFloat(tbl, i, 1);
+            float si1 = battReadTableFloat(tbl, i + 1, 1);
+            float denom = vi - vi1;
+            if (fabsf(denom) < 1e-9f) return si1;
+            float t = (V_cell - vi1) / denom;
+            t = constrain(t, 0.0f, 1.0f);
+            return si1 + t * (si - si1);
+        }
+    }
+    return 50.0f;
+}
+
+/**
+ * @brief Interpolation inverse SoC% → OCV (V/cell) dans une table `[n][2]`.
+ * @return 0.0f si la table est invalide.
+ */
+inline float ocvTableInterpInverse(const float (*tbl)[2], int n, float soc) {
+    if (n <= 0 || tbl == nullptr) return 0.0f;
+    if (soc >= 100.0f) return battReadTableFloat(tbl, 0, 0);
+    if (soc <= 0.0f) return battReadTableFloat(tbl, n - 1, 0);
+
+    for (int i = 0; i < n - 1; i++) {
+        float si = battReadTableFloat(tbl, i, 1);
+        float si1 = battReadTableFloat(tbl, i + 1, 1);
+        if (soc <= si && soc >= si1) {
+            float vi = battReadTableFloat(tbl, i, 0);
+            float vi1 = battReadTableFloat(tbl, i + 1, 0);
+            float denom = si - si1;
+            if (fabsf(denom) < 1e-9f) return vi1;
+            float t = (soc - si1) / denom;
+            t = constrain(t, 0.0f, 1.0f);
+            return vi1 + t * (vi - vi1);
+        }
+    }
+    return battReadTableFloat(tbl, n / 2, 0);
+}
+
+/** @brief OCV → SoC% par le polynôme quadratique de la technologie. */
+inline float ocvSocFromPoly(const OcvPoly& p, float V_cell) {
+    float A = p.A;
+    float B = p.B;
+    float Cv = p.C - V_cell;
+
+    float soc;
+    if (fabsf(A) < 1e-6f) {
+        soc = (fabsf(B) > 1e-6f) ? (-Cv / B) * 100.0f : 50.0f;
+    } else {
+        float D = B * B - 4.0f * A * Cv;
+        if (D < 0.0f) {
+            soc = (V_cell > p.C + p.B * 0.5f + p.A * 0.25f) ? 100.0f : 0.0f;
+        } else {
+            float sqrtD = sqrtf(D);
+            float r1 = (-B + sqrtD) / (2.0f * A);
+            float r2 = (-B - sqrtD) / (2.0f * A);
+            if (r1 >= 0.0f && r1 <= 1.0f) soc = r1 * 100.0f;
+            else if (r2 >= 0.0f && r2 <= 1.0f) soc = r2 * 100.0f;
+            else soc = constrain(r1, 0.0f, 1.0f) * 100.0f;
+        }
+    }
+    return constrain(soc, 0.0f, 100.0f);
+}
+
+/** @brief SoC% → OCV (V/cell) par le polynôme quadratique de la technologie. */
+inline float ocvFromSocPoly(const OcvPoly& p, float soc) {
+    float s = constrain(soc / 100.0f, 0.0f, 1.0f);
+    return p.A * s * s + p.B * s + p.C;
+}
 
 #endif // BATTERY_MODELS_CORE_H

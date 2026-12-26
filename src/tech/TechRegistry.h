@@ -77,3 +77,171 @@ inline void techParamsCopy(BatteryTech t, TechParams& dst) {
         default:            BATT_MEMCPY_P(&dst, &TECH_PARAMS_UNKNOWN,  sizeof(TechParams)); break;
     }
 }
+
+// ============================================================
+// v2.4.0 — AIGUILLAGE DU COMPORTEMENT PAR TECHNOLOGIE
+// ============================================================
+// `BatteryModelPhy.h` (modèle physique COMMUN) ne contient plus aucun
+// `switch (tech)` : chaque technologie expose ses fonctions `tech_<X>_*` dans
+// son propre fichier `tech/<Famille>.h`, et c'est ICI qu'on choisit.
+//
+// Pourquoi un `switch` et pas une table de pointeurs : même raison que
+// ci-dessus — sur AVR une table de pointeurs vers PROGMEM imposerait
+// `pgm_read_ptr()` à chaque appel. Le `switch` est compilé en saut direct.
+// ============================================================
+
+/** @brief Tension nominale PAR CELLULE (V) de la technologie. */
+inline float techNominalVoltagePerCell(BatteryTech t) {
+    switch (t) {
+        case TECH_FLOODED:
+        case TECH_AGM:
+        case TECH_GEL:
+        case TECH_PBC:      return tech_Pb_nominalVoltagePerCell();
+        case TECH_LIFEPO4:  return tech_LiFePO4_nominalVoltagePerCell();
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_LCO:      return tech_LiIon_nominalVoltagePerCell(t);
+        case TECH_LTO:      return tech_LTO_nominalVoltagePerCell();
+        case TECH_SODIUM:   return tech_Sodium_nominalVoltagePerCell();
+        case TECH_NIFE:     return tech_NiFe_nominalVoltagePerCell();
+        case TECH_NIMH:     return tech_NiMh_nominalVoltagePerCell();
+        case TECH_NICD:     return tech_NiCd_nominalVoltagePerCell();
+        case TECH_NIZN:     return tech_NiZn_nominalVoltagePerCell();
+        case TECH_ALKALINE: return tech_Alkaline_nominalVoltagePerCell();
+        case TECH_SUPERCAP: return tech_Supercap_nominalVoltagePerCell();
+        default:            return tech_Unknown_nominalVoltagePerCell();
+    }
+}
+
+/**
+ * @brief La technologie passe-t-elle par le POLYNÔME OCV (et donc par
+ *        l'override cubique `setOcvPolynomial()`) ?
+ * @return true pour les technologies SANS table OCV (plomb, NiFe, NiMH, NiCd,
+ *         NiZn, alcaline, inconnu) — `false` pour les tables et le supercap.
+ */
+inline bool techUsesPoly(BatteryTech t) {
+    switch (t) {
+        case TECH_LIFEPO4:
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LTO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_SODIUM:
+        case TECH_LCO:
+        case TECH_SUPERCAP: return false;
+        default:            return true;
+    }
+}
+
+/** @brief OCV (V/cell) -> SoC % selon la technologie. */
+inline float techOcvToSoc(BatteryTech t, float V_cell, const TechParams& tp) {
+    switch (t) {
+        case TECH_FLOODED:
+        case TECH_AGM:
+        case TECH_GEL:
+        case TECH_PBC:      return tech_Pb_ocvToSoc(V_cell, tp);
+        case TECH_LIFEPO4:  return tech_LiFePO4_ocvToSoc(V_cell, tp);
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_LCO:      return tech_LiIon_ocvToSoc(t, V_cell, tp);
+        case TECH_LTO:      return tech_LTO_ocvToSoc(V_cell, tp);
+        case TECH_SODIUM:   return tech_Sodium_ocvToSoc(V_cell, tp);
+        case TECH_NIFE:     return tech_NiFe_ocvToSoc(V_cell, tp);
+        case TECH_NIMH:     return tech_NiMh_ocvToSoc(V_cell, tp);
+        case TECH_NICD:     return tech_NiCd_ocvToSoc(V_cell, tp);
+        case TECH_NIZN:     return tech_NiZn_ocvToSoc(V_cell, tp);
+        case TECH_ALKALINE: return tech_Alkaline_ocvToSoc(V_cell, tp);
+        case TECH_SUPERCAP: return tech_Supercap_ocvToSoc(V_cell, tp);
+        default:            return tech_Unknown_ocvToSoc(V_cell, tp);
+    }
+}
+
+/** @brief SoC % -> OCV (V/cell) selon la technologie (SANS correction thermique). */
+inline float techSocToOcv(BatteryTech t, float soc, const TechParams& tp) {
+    switch (t) {
+        case TECH_FLOODED:
+        case TECH_AGM:
+        case TECH_GEL:
+        case TECH_PBC:      return tech_Pb_socToOcv(soc, tp);
+        case TECH_LIFEPO4:  return tech_LiFePO4_socToOcv(soc, tp);
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_LCO:      return tech_LiIon_socToOcv(t, soc, tp);
+        case TECH_LTO:      return tech_LTO_socToOcv(soc, tp);
+        case TECH_SODIUM:   return tech_Sodium_socToOcv(soc, tp);
+        case TECH_NIFE:     return tech_NiFe_socToOcv(soc, tp);
+        case TECH_NIMH:     return tech_NiMh_socToOcv(soc, tp);
+        case TECH_NICD:     return tech_NiCd_socToOcv(soc, tp);
+        case TECH_NIZN:     return tech_NiZn_socToOcv(soc, tp);
+        case TECH_ALKALINE: return tech_Alkaline_socToOcv(soc, tp);
+        case TECH_SUPERCAP: return tech_Supercap_socToOcv(soc, tp);
+        default:            return tech_Unknown_socToOcv(soc, tp);
+    }
+}
+
+/** @brief Courant de référence Peukert (A) — C/20 sur plomb et NiFe, C/1 sinon. */
+inline float techPeukertIref(BatteryTech t, float c_nominal) {
+    switch (t) {
+        case TECH_FLOODED:
+        case TECH_AGM:
+        case TECH_GEL:
+        case TECH_PBC:      return tech_Pb_peukertIref(c_nominal);
+        case TECH_NIFE:     return tech_NiFe_peukertIref(c_nominal);
+        case TECH_LIFEPO4:  return tech_LiFePO4_peukertIref(c_nominal);
+        case TECH_LTO:      return tech_LTO_peukertIref(c_nominal);
+        case TECH_SODIUM:   return tech_Sodium_peukertIref(c_nominal);
+        case TECH_NIMH:     return tech_NiMh_peukertIref(c_nominal);
+        case TECH_NICD:     return tech_NiCd_peukertIref(c_nominal);
+        case TECH_NIZN:     return tech_NiZn_peukertIref(c_nominal);
+        case TECH_ALKALINE: return tech_Alkaline_peukertIref(c_nominal);
+        case TECH_SUPERCAP: return tech_Supercap_peukertIref(c_nominal);
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_LCO:      return tech_LiIon_peukertIref(c_nominal);
+        default:            return tech_Unknown_peukertIref(c_nominal);
+    }
+}
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (non : NiFe, sodium) */
+inline bool techOcvReliable(BatteryTech t) {
+    switch (t) {
+        case TECH_NIFE:   return tech_NiFe_ocvReliable();
+        case TECH_SODIUM: return tech_Sodium_ocvReliable();
+        default:          return true;
+    }
+}
+
+/**
+ * @brief Auto-détection de la technologie par la tension (et le courant).
+ *
+ * ⚠️ L'ORDRE DES TESTS EST SIGNIFICATIF et reproduit celui de la v2.3.0 :
+ *    LiFePO4 (plateau) -> LTO (tension basse) -> plomb -> lithium (tension
+ *    haute) -> sodium. Un test déplacé change le verdict sur les tensions
+ *    frontières.
+ *
+ * @param V_cell      Tension par cellule (V)
+ * @param current     Courant (A), positif en charge
+ * @param r_int_mOhm  Résistance interne saisie (mΩ/cell), 0 = inconnue
+ */
+inline BatteryTech techAutoDetect(float V_cell, float current, float r_int_mOhm) {
+    if (tech_LiFePO4_autoDetectMatch(V_cell)) return TECH_LIFEPO4;
+    if (tech_LTO_autoDetectMatch(V_cell))     return TECH_LTO;
+    if (tech_Pb_autoDetectMatch(V_cell))      return tech_Pb_autoDetectPick(r_int_mOhm);
+    if (tech_LiIon_autoDetectMatch(V_cell))   return tech_LiIon_autoDetectPick(V_cell, current);
+    if (tech_Sodium_autoDetectMatch(V_cell))  return TECH_SODIUM;
+    return TECH_UNKNOWN;
+}

@@ -1,8 +1,29 @@
 // ============================================================
-// BatteryModel.h — Modèle physique de batterie (socle)
+// BatteryModelPhy.h — MODÈLE PHYSIQUE COMMUN à toutes les technologies
 // ============================================================
-// Classe BatteryModel : OCV, résistance interne, branches RC, hystérésis,
-// gazage, Peukert, détection d'état de charge.
+// Classe BatteryModel : résistance interne, branches RC, hystérésis, gazage,
+// Peukert, thermique (Arrhenius), détection d'état de charge, correction
+// tension -> OCV. C'est le socle PARTAGÉ par les 20 technologies.
+//
+// v2.4.0 — RENOMMAGE ET DÉCOUPAGE
+// -------------------------------
+// Le fichier s'appelait `BatteryModel.h` (v2.0.0 -> v2.3.0). Il contenait SIX
+// `switch (tech)` — donc du spécifique dans le générique. Ils sont sortis :
+//
+//   AVANT (dans ce fichier)              APRÈS (dans tech/<Famille>.h)
+//   getNominalVoltage()          ->  tech_<X>_nominalVoltagePerCell()
+//   ocvToSoc()                   ->  tech_<X>_ocvToSoc()
+//   socToOcv()                   ->  tech_<X>_socToOcv()
+//   getPeukertReferenceRate()    ->  tech_<X>_peukertIref()
+//   isOcvReliable()              ->  tech_<X>_ocvReliable()
+//   autoDetectTech()             ->  tech_<X>_autoDetectMatch/Pick()
+//
+// et remplacés par UN aiguillage (`techNominalVoltagePerCell`, `techOcvToSoc`,
+// `techSocToOcv`, `techPeukertIref`, `techOcvReliable`, `techAutoDetect`),
+// défini dans `tech/TechRegistry.h`.
+//
+// ⚠️ AUCUNE FORMULE N'A CHANGÉ : la sortie est identique à la v2.3.0 pour les
+//    20 technologies (comparaison numérique avant/après, cf. CHANGELOG).
 //
 // v2.0.0 — extrait de BatteryModels.h (cf. FORK.md) :
 //   • getParams() utilise tech/TechRegistry.h (switch nominatif) au lieu de
@@ -17,7 +38,7 @@
 #include "tech/TechRegistry.h"
 
 // ============================================================
-// CLASSE MODELE BATTERIE
+// CLASSE MODELE BATTERIE — socle physique COMMUN
 // ============================================================
 class BatteryModel {
 private:
@@ -127,10 +148,13 @@ private:
         return def;
     }
 
-    // Lecture PROGMEM d'un float dans une table 2D
-    static inline float readTableFloat(const float (*tbl)[2], int row, int col) {
-        return BATT_READ_FLOAT(&tbl[row][col]);
-    }
+    // ⚠️ v2.4.0 : `readTableFloat()`, `interpolateTable()`,
+    //    `interpolateTableInverse()`, `soc_from_ocv_poly()` et
+    //    `ocv_from_soc_poly()` ont été DÉPLACÉES dans `BatteryModelsCore.h`
+    //    (fonctions libres : `battReadTableFloat`, `ocvTableInterp`,
+    //    `ocvTableInterpInverse`, `ocvSocFromPoly`, `ocvFromSocPoly`) pour que
+    //    les fichiers `tech/<Famille>.h` puissent les utiliser sans dépendre
+    //    de la classe. Formules inchangées.
 
     // Recuperation parametres avec cache
     const TechParams& getParams() const {
@@ -229,84 +253,8 @@ private:
         return 1.0f + max_overshoot * smoothing;
     }
 
-    // Interpolation avec lecture PROGMEM et validation
-    float interpolateTable(const float (*tbl)[2], int n, float V_cell) const {
-        if (n <= 0 || tbl == nullptr) return 50.0f;
-
-        float v0 = readTableFloat(tbl, 0, 0);
-        float s0 = readTableFloat(tbl, 0, 1);
-        if (V_cell >= v0) return s0;
-
-        float vLast = readTableFloat(tbl, n-1, 0);
-        float sLast = readTableFloat(tbl, n-1, 1);
-        if (V_cell <= vLast) return sLast;
-
-        for (int i = 0; i < n - 1; i++) {
-            float vi = readTableFloat(tbl, i, 0);
-            float vi1 = readTableFloat(tbl, i+1, 0);
-            if (V_cell <= vi && V_cell >= vi1) {
-                float si = readTableFloat(tbl, i, 1);
-                float si1 = readTableFloat(tbl, i+1, 1);
-                float denom = vi - vi1;
-                if (fabsf(denom) < 1e-9f) return si1;
-                float t = (V_cell - vi1) / denom;
-                t = constrain(t, 0.0f, 1.0f);
-                return si1 + t * (si - si1);
-            }
-        }
-        return 50.0f;
-    }
-
-    // Interpolation inverse: SoC -> OCV
-    float interpolateTableInverse(const float (*tbl)[2], int n, float soc) const {
-        if (n <= 0 || tbl == nullptr) return 0.0f;
-        if (soc >= 100.0f) return readTableFloat(tbl, 0, 0);
-        if (soc <= 0.0f) return readTableFloat(tbl, n-1, 0);
-
-        for (int i = 0; i < n - 1; i++) {
-            float si = readTableFloat(tbl, i, 1);
-            float si1 = readTableFloat(tbl, i+1, 1);
-            if (soc <= si && soc >= si1) {
-                float vi = readTableFloat(tbl, i, 0);
-                float vi1 = readTableFloat(tbl, i+1, 0);
-                float denom = si - si1;
-                if (fabsf(denom) < 1e-9f) return vi1;
-                float t = (soc - si1) / denom;
-                t = constrain(t, 0.0f, 1.0f);
-                return vi1 + t * (vi - vi1);
-            }
-        }
-        return readTableFloat(tbl, n/2, 0);
-    }
-
-    float soc_from_ocv_poly(const OcvPoly& p, float V_cell) const {
-        float A = p.A;
-        float B = p.B;
-        float Cv = p.C - V_cell;
-
-        float soc;
-        if (fabsf(A) < 1e-6f) {
-            soc = (fabsf(B) > 1e-6f) ? (-Cv / B) * 100.0f : 50.0f;
-        } else {
-            float D = B * B - 4.0f * A * Cv;
-            if (D < 0.0f) {
-                soc = (V_cell > p.C + p.B * 0.5f + p.A * 0.25f) ? 100.0f : 0.0f;
-            } else {
-                float sqrtD = sqrtf(D);
-                float r1 = (-B + sqrtD) / (2.0f * A);
-                float r2 = (-B - sqrtD) / (2.0f * A);
-                if (r1 >= 0.0f && r1 <= 1.0f) soc = r1 * 100.0f;
-                else if (r2 >= 0.0f && r2 <= 1.0f) soc = r2 * 100.0f;
-                else soc = constrain(r1, 0.0f, 1.0f) * 100.0f;
-            }
-        }
-        return constrain(soc, 0.0f, 100.0f);
-    }
-
-    float ocv_from_soc_poly(const OcvPoly& p, float soc) const {
-        float s = constrain(soc / 100.0f, 0.0f, 1.0f);
-        return p.A * s * s + p.B * s + p.C;
-    }
+    // ⚠️ v2.4.0 : interpolation et polynômes OCV déplacés dans BatteryModelsCore.h
+    //    (ocvTableInterp / ocvTableInterpInverse / ocvSocFromPoly / ocvFromSocPoly).
 
     // --- Override cubique (v1.6.2) : V_cell(s) = a0 + a1·s + a2·s² + a3·s³ ---
     float ocv_from_soc_cubic(float soc) const {
@@ -332,44 +280,17 @@ private:
     }
 
     // Detection automatique par analyse de la pente OCV
+    /**
+     * @brief Devine la technologie à partir de la tension (et du courant).
+     *
+     * v2.4.0 : les signatures par technologie vivent dans `tech/<Famille>.h`
+     * (`tech_<X>_autoDetectMatch` / `_Pick`) ; l'ORDRE des tests est celui de
+     * `techAutoDetect()` (TechRegistry.h) — il est significatif.
+     */
     BatteryTech autoDetectTech(float voltage, float current, float temperature) const {
+        (void)temperature;
         if (n_cells == 0) return TECH_UNKNOWN;
-        float V_cell = voltage / n_cells;
-
-        // Test LiFePO4: plateau tres plat entre 3.2V et 3.4V
-        if (V_cell >= 3.0f && V_cell <= 3.6f) {
-            float soc_est = interpolateTable(OCV_LIFEPO4, 7, V_cell);
-            float V_check = interpolateTableInverse(OCV_LIFEPO4, 7, soc_est + 10.0f);
-            float slope = (V_check - V_cell) / 0.1f;
-            if (fabsf(slope) < 0.5f) return TECH_LIFEPO4;
-        }
-
-        // Test LTO: tension tres basse (1.9V - 2.8V)
-        if (V_cell >= 1.8f && V_cell <= 2.9f) return TECH_LTO;
-
-        // Test plomb: tension moderée (1.75V - 2.5V par cellule)
-        if (V_cell >= 1.7f && V_cell <= 2.6f) {
-            if (R_int_nominal > 0.0f) {
-                if (R_int_nominal < 10.0f) return TECH_AGM;
-                if (R_int_nominal > 12.0f) return TECH_GEL;
-            }
-            return TECH_FLOODED;
-        }
-
-        // Test Li-Ion haute tension
-        if (V_cell >= 3.8f) {
-            if (V_cell > 4.25f) return TECH_LMNO;
-            if (current > 0.5f) {
-                float soc_est = interpolateTable(OCV_LION, 9, V_cell);
-                if (soc_est > 90.0f && V_cell < 4.15f) return TECH_LIPO;
-            }
-            return TECH_LION;
-        }
-
-        // Test Sodium
-        if (V_cell >= 2.0f && V_cell <= 4.0f) return TECH_SODIUM;
-
-        return TECH_UNKNOWN;
+        return techAutoDetect(voltage / n_cells, current, R_int_nominal);
     }
 
 public:
@@ -380,26 +301,9 @@ public:
           R_int_nominal(max(r_int, 0.0f)), auto_detect(cap == 0.0f) {}
 
     // Informations de base
+    /** @brief Tension nominale du pack (V) = tension nominale/cellule × cellules. */
     float getNominalVoltage() const {
-        switch (tech) {
-            case TECH_LIFEPO4: return 3.2f * n_cells;
-            case TECH_LION:
-            case TECH_NMC:
-            case TECH_NCA:     return 3.6f * n_cells;
-            case TECH_LIPO:    return 3.7f * n_cells;
-            case TECH_LTO:     return 2.4f * n_cells;
-            case TECH_LMNO:    return 3.7f * n_cells;
-            case TECH_NIFE:    return 1.2f * n_cells;
-            case TECH_SODIUM:  return 3.0f * n_cells;
-            case TECH_NIMH:    return 1.2f * n_cells;
-            case TECH_ALKALINE: return 1.5f * n_cells;
-            case TECH_LCO:     return 3.7f * n_cells;
-            case TECH_NIZN:    return 1.6f * n_cells;
-            case TECH_NICD:    return 1.2f * n_cells;
-            case TECH_PBC:     return 2.0f * n_cells;
-            case TECH_SUPERCAP: return 2.0f * n_cells;  // ~0.75 * V_max (convention constructeurs)
-            default:           return 2.0f * n_cells;
-        }
+        return techNominalVoltagePerCell(tech) * n_cells;
     }
 
     bool isRechargeable() const {
@@ -425,38 +329,12 @@ public:
         // Normalize to 25°C reference (all tables are at 25°C)
         V_cell = removeThermalCorrectionOCV(V_cell, temperature);
 
-        switch (tech) {
-            case TECH_LIFEPO4:
-                return interpolateTable(OCV_LIFEPO4, 7, V_cell);
-            case TECH_LION:
-                return interpolateTable(OCV_LION, 9, V_cell);
-            case TECH_LIPO:
-                return interpolateTable(OCV_LIPO, 9, V_cell);
-            case TECH_LTO:
-                return interpolateTable(OCV_LTO, 9, V_cell);
-            case TECH_LMNO:
-                return interpolateTable(OCV_LMNO, 9, V_cell);
-            case TECH_NMC:
-                return interpolateTable(OCV_NMC, 9, V_cell);
-            case TECH_NCA:
-                return interpolateTable(OCV_NCA, 9, V_cell);
-            case TECH_SODIUM:
-                return interpolateTable(OCV_SODIUM, 9, V_cell);
-            case TECH_LCO:
-                return interpolateTable(OCV_LCO, 9, V_cell);
-            case TECH_SUPERCAP: {
-                // SoC base energie (convention Maxwell) : E = 0.5*C*(V²-Vmin²)
-                const TechParams& tp = getParams();
-                float vmin2 = tp.V_min_per_cell * tp.V_min_per_cell;
-                float vmax2 = tp.V_max_per_cell * tp.V_max_per_cell;
-                float soc = (V_cell * V_cell - vmin2) / (vmax2 - vmin2) * 100.0f;
-                return constrain(soc, 0.0f, 100.0f);
-            }
-            default:
-                // v1.6.2 : override cubique prioritaire sur le polynôme techno
-                if (_ocvPolySet) return soc_from_ocv_cubic(V_cell);
-                return soc_from_ocv_poly(getParams().ocv, V_cell);
-        }
+        // v1.6.2 : l'override cubique ne s'applique QU'aux technologies à
+        // polynôme (une table OCV ne se remplace pas par un polynôme).
+        if (_ocvPolySet && techUsesPoly(tech)) return soc_from_ocv_cubic(V_cell);
+
+        // v2.4.0 : le comportement de la technologie vit dans tech/<Famille>.h
+        return techOcvToSoc(tech, V_cell, getParams());
     }
 
     float socToOcv(float soc, float temperature) const {
@@ -464,48 +342,12 @@ public:
         soc = constrain(soc, 0.0f, 100.0f);
         float V_cell;
 
-        switch (tech) {
-            case TECH_LIFEPO4:
-                V_cell = interpolateTableInverse(OCV_LIFEPO4, 7, soc);
-                break;
-            case TECH_LION:
-                V_cell = interpolateTableInverse(OCV_LION, 9, soc);
-                break;
-            case TECH_LIPO:
-                V_cell = interpolateTableInverse(OCV_LIPO, 9, soc);
-                break;
-            case TECH_LTO:
-                V_cell = interpolateTableInverse(OCV_LTO, 9, soc);
-                break;
-            case TECH_LMNO:
-                V_cell = interpolateTableInverse(OCV_LMNO, 9, soc);
-                break;
-            case TECH_NMC:
-                V_cell = interpolateTableInverse(OCV_NMC, 9, soc);
-                break;
-            case TECH_NCA:
-                V_cell = interpolateTableInverse(OCV_NCA, 9, soc);
-                break;
-            case TECH_SODIUM:
-                V_cell = interpolateTableInverse(OCV_SODIUM, 9, soc);
-                break;
-            case TECH_LCO:
-                V_cell = interpolateTableInverse(OCV_LCO, 9, soc);
-                break;
-            case TECH_SUPERCAP: {
-                // Inverse energie : V = sqrt(Vmin² + soc*(Vmax²-Vmin²))
-                const TechParams& tp = getParams();
-                float vmin2 = tp.V_min_per_cell * tp.V_min_per_cell;
-                float vmax2 = tp.V_max_per_cell * tp.V_max_per_cell;
-                V_cell = sqrtf(vmin2 + soc / 100.0f * (vmax2 - vmin2));
-                break;
-            }
-            default:
-                // v1.6.2 : override cubique prioritaire sur le polynôme techno
-                V_cell = _ocvPolySet ? ocv_from_soc_cubic(soc)
-                                     : ocv_from_soc_poly(getParams().ocv, soc);
-                break;
-        }
+        // v1.6.2 : override cubique prioritaire, technologies à POLYNÔME seulement.
+        if (_ocvPolySet && techUsesPoly(tech))
+            V_cell = ocv_from_soc_cubic(soc);
+        else
+            // v2.4.0 : comportement de la technologie dans tech/<Famille>.h
+            V_cell = techSocToOcv(tech, soc, getParams());
 
         // Apply advanced thermal correction (linear + quadratic)
         V_cell = applyThermalCorrectionOCV(V_cell, temperature);
@@ -809,16 +651,8 @@ public:
     float getPeukertReferenceRate() const {
         if (!isnan(_peukertIrefOverride)) return _peukertIrefOverride;
         if (n_cells == 0) return 1.0f;
-        switch (tech) {
-            case TECH_FLOODED:
-            case TECH_AGM:
-            case TECH_GEL:
-            case TECH_NIFE:
-            case TECH_PBC:
-                return C_nominal / 20.0f;
-            default:
-                return C_nominal;
-        }
+        // v2.4.0 : C/20 sur plomb et NiFe, C/1 sinon — voir tech/<Famille>.h
+        return techPeukertIref(tech, C_nominal);
     }
 
     float getEffectiveCapacity(float current) const {
@@ -886,7 +720,8 @@ public:
     // ============================================================
 
     bool isOcvReliable() const {
-        return (tech != TECH_NIFE && tech != TECH_SODIUM);
+        // v2.4.0 : non sur NiFe et sodium — voir tech/<Famille>.h
+        return techOcvReliable(tech);
     }
 
     bool isOcvMeasurementValid(float current, float dt_rest_hours = 0.0f) const {

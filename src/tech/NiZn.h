@@ -21,3 +21,28 @@ static const TechParams TECH_PARAMS_NIZN BATT_PROGMEM = {
          0.95f, 0.70f, 0.15f, 0.3f, 0.6f}  // kalman
 };
 
+
+// ============================================================
+// COMPORTEMENT SPÉCIFIQUE — NICKEL-ZINC (NiZn) — v2.4.0
+// ============================================================
+// Formules IDENTIQUES à la v2.3.0 — seule la domiciliation change.
+// ============================================================
+
+/** @brief Tension nominale par cellule (V) — NiZn : 1,6 V. */
+inline float tech_NiZn_nominalVoltagePerCell() { return 1.6f; }
+
+/** @brief L'OCV est-il exploitable comme ancre de SoC ? (NiZn : oui) */
+inline bool tech_NiZn_ocvReliable() { return true; }
+
+/** @brief Courant de référence Peukert (A) — C/1. */
+inline float tech_NiZn_peukertIref(float c_nominal) { return c_nominal; }
+
+/** @brief OCV (V/cell) -> SoC % — polynôme quadratique du NiZn. */
+inline float tech_NiZn_ocvToSoc(float V_cell, const TechParams& tp) {
+    return ocvSocFromPoly(tp.ocv, V_cell);
+}
+
+/** @brief SoC % -> OCV (V/cell) — polynôme quadratique du NiZn. */
+inline float tech_NiZn_socToOcv(float soc, const TechParams& tp) {
+    return ocvFromSocPoly(tp.ocv, soc);
+}
