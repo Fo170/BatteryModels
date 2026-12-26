@@ -305,3 +305,32 @@ inline float tech_LiIon_seiRate(float temp_c, float soc_pct) {
     float s = constrain(soc_pct, 0.0f, 100.0f) / 100.0f;
     return f_T * (0.5f + s);
 }
+
+// ============================================================
+// ÉTAPE LITHIUM — SOH PAR RÉSISTANCE (ESR) — v2.8.0
+// ============================================================
+// Le SOH n'était calculé QUE par la capacité (`capacity_current /
+// capacity_new`). Or un lithium en fin de vie perd AUSSI — et parfois d'abord —
+// sa résistance : l'ESR monte. Un SOH « capacité seule » peut donc rester à
+// 90 % sur une batterie qui ne tient plus la puissance.
+// ============================================================
+
+/**
+ * @brief État de santé (%) déduit de la croissance de l'ESR.
+ *
+ * Critère de fin de vie retenu : **ESR doublée** (facteur 2) — c'est la limite
+ * d'usage communément admise pour un lithium-ion. D'où une décroissance
+ * LINÉAIRE de 100 % (ESR d'origine) à 0 % (ESR doublée) :
+ *
+ *     SOH_ESR = 100 · (2 − facteur)     borné [0 ; 100]
+ *
+ * @param esrFactor ESR actuelle / ESR d'origine (1,0 = neuve)
+ * @return 100 à 1,0 ; 50 à 1,5 ; 0 à 2,0 et au-delà. 100 si l'entrée est
+ *         invalide (on ne condamne pas une batterie sur une mesure absente).
+ */
+inline float tech_LiIon_sohFromEsr(float esrFactor) {
+    if (!isfinite(esrFactor) || esrFactor <= 1.0f) return 100.0f;
+    float soh = 100.0f * (2.0f - esrFactor);
+    if (soh < 0.0f) soh = 0.0f;
+    return soh;
+}

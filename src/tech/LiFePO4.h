@@ -127,3 +127,50 @@ inline float tech_LiFePO4_plateauConfidence(float V_cell) {
 inline bool tech_LiFePO4_platingRisk(float temp_c, float current) {
     return (current > 0.0f) && (temp_c < 0.0f);
 }
+
+// ============================================================
+// ÉTAPE LITHIUM — VIEILLISSEMENT SEI ET INCERTITUDE D'ANCRE — v2.8.0
+// ============================================================
+// La vitesse SEI n'existait que pour la famille Li-ion (tech/LiIon.h). Or le
+// LiFePO4 vieillit aussi par SEI, avec une activation thermique DIFFÉRENTE
+// (électrode positive plus stable, électrolyte différent). Même loi, Ea/R à
+// part : c'est ce que `techSeiRate()` (TechRegistry.h) aiguille.
+// ============================================================
+
+/**
+ * @brief Vitesse RELATIVE de croissance SEI du LiFePO4.
+ *
+ * Même forme que `tech_LiIon_seiRate()` : `f_T · (0,5 + SoC/100)`,
+ * normalisée à **1,00 pour 25 °C / 50 %**, avec `Ea/R ≈ 5500 K` (LiFePO4).
+ *
+ * @param temp_c  Température (°C)
+ * @param soc_pct SoC (%)
+ */
+inline float tech_LiFePO4_seiRate(float temp_c, float soc_pct) {
+    if (!isfinite(temp_c) || !isfinite(soc_pct)) return 1.0f;
+    const float EA_OVER_R = 5500.0f;
+    float T_abs = temp_c + 273.15f;
+    if (T_abs < 150.0f) T_abs = 150.0f;
+    float f_T = expf(-EA_OVER_R * (1.0f / T_abs - 1.0f / 298.15f));
+    if (!isfinite(f_T)) return 1.0f;
+    float s = constrain(soc_pct, 0.0f, 100.0f) / 100.0f;
+    return f_T * (0.5f + s);
+}
+
+/**
+ * @brief Incertitude (en POINTS de SoC) d'une ancre OCV sur le PLATEAU.
+ *
+ * Complément de `tech_LiFePO4_plateauConfidence()` : l'arbitre et le validateur
+ * de segment travaillent en POINTS de SoC (comme pour NiFe/sodium), pas en
+ * confiance 0..1.
+ *     u_ancre = 100 · (1 − confiance)
+ * Repères : plateau (confiance 0,71) -> 29 points ; zone pentue (0,20) -> 80.
+ *
+ * @param V_cell Tension par cellule (V)
+ * @return 100 hors plage LiFePO4 (l'ancre n'y est pas exploitable du tout).
+ */
+inline float tech_LiFePO4_ocvAnchorUncertaintyPct(float V_cell) {
+    float c = tech_LiFePO4_plateauConfidence(V_cell);
+    if (c <= 0.0f) return 100.0f;
+    return 100.0f * (1.0f - c);
+}

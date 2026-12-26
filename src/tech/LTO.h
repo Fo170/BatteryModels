@@ -64,3 +64,31 @@ inline float tech_LTO_socToOcv(float soc, const TechParams&) {
 inline bool tech_LTO_autoDetectMatch(float V_cell) {
     return (V_cell >= 1.8f && V_cell <= 2.9f);
 }
+
+// ============================================================
+// ÉTAPE LITHIUM — VIEILLISSEMENT SEI DU LTO — v2.8.0
+// ============================================================
+// Le LTO (Li4Ti5O12) est réputé pour sa croissance SEI FAIBLE et sa très
+// longue durée de vie. Même loi que les autres lithium, avec une activation
+// plus basse (`Ea/R ≈ 4000 K`) : à température égale, il vieillit moins vite.
+// ============================================================
+
+/**
+ * @brief Vitesse RELATIVE de croissance SEI du LTO.
+ *
+ * `f_T · (0,5 + SoC/100)`, normalisée à **1,00 pour 25 °C / 50 %**,
+ * `Ea/R ≈ 4000 K` (LTO — activation plus basse que Li-ion/LiFePO4).
+ *
+ * @param temp_c  Température (°C)
+ * @param soc_pct SoC (%)
+ */
+inline float tech_LTO_seiRate(float temp_c, float soc_pct) {
+    if (!isfinite(temp_c) || !isfinite(soc_pct)) return 1.0f;
+    const float EA_OVER_R = 4000.0f;
+    float T_abs = temp_c + 273.15f;
+    if (T_abs < 150.0f) T_abs = 150.0f;
+    float f_T = expf(-EA_OVER_R * (1.0f / T_abs - 1.0f / 298.15f));
+    if (!isfinite(f_T)) return 1.0f;
+    float s = constrain(soc_pct, 0.0f, 100.0f) / 100.0f;
+    return f_T * (0.5f + s);
+}

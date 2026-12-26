@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here.
 
+## [2.8.0] - 2026-12-26 — étape Lithium : SEI par chimie, SOH par ESR, u_ancre LiFePO4
+
+### Ajouté — lithium
+
+- **`tech_LiFePO4_seiRate(T, SoC)`** (`Ea/R ≈ 5500 K`) et
+  **`tech_LTO_seiRate(T, SoC)`** (`Ea/R ≈ 4000 K`) — même loi que
+  `tech_LiIon_seiRate()` (5000 K), **activation propre à chaque chimie**.
+  Normalisation commune : 1,00 à 25 °C / 50 % de SoC.
+- **`techSeiRate(tech, T, SoC)`** (TechRegistry) — aiguillage pour tout le
+  lithium ; **1,0** pour une technologie sans SEI (plomb, NiMH, supercap).
+- **`techIsLithium(tech)`** (TechRegistry) — prédicat (Li-ion, LFP, LTO).
+- **`tech_LiIon_sohFromEsr(esrFactor)`** — **SOH par résistance** : le SOH
+  n'était calculé que par la capacité. Critère de fin de vie retenu : **ESR
+  doublée** ⇒ `SOH_ESR = 100·(2 − facteur)` borné [0 ; 100] (100 à 1,0 ;
+  50 à 1,5 ; 0 à 2,0). Entrée invalide ⇒ 100 (on ne condamne pas sur une
+  mesure absente).
+- **`tech_LiFePO4_ocvAnchorUncertaintyPct(V_cell)`** — l'incertitude d'ancre
+  OCV du LiFePO4 **en POINTS de SoC** (`100·(1 − confiance)`), l'unité
+  qu'attendent l'arbitre et le validateur de segment : 29 points sur le
+  plateau (confiance 0,71), 80 en zone pentue, 100 hors plage.
+
+### Vérifié
+
+- Assertions de l'étape : **TOUT OK**.
+- Non-régression : sortie identique au bit près à la v2.3.0 (20 technos).
+- `pio run` (ESP8266) : SUCCESS.
+
 ## [2.7.0] - 2026-12-26 — étape Plomb : charge 3 phases, PSoC, corrosion
 
 ### Ajouté — plomb (`tech/Pb.h`)

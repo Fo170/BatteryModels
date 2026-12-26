@@ -226,6 +226,45 @@ inline bool techOcvReliable(BatteryTech t) {
 }
 
 /**
+ * @brief Vitesse RELATIVE de croissance SEI (vieillissement calendaire).
+ *
+ * v2.8.0 — la loi existait pour la famille Li-ion (`tech_LiIon_seiRate`), elle
+ * est étendue à TOUT le lithium avec l'activation thermique propre à chaque
+ * chimie : Li-ion 5000 K, LiFePO4 5500 K, LTO 4000 K. Normalisation commune :
+ * **1,00 à 25 °C / 50 % de SoC**.
+ *
+ * @return 1,0 pour une technologie qui n'a pas de SEI (plomb, NiMH, supercap…).
+ */
+inline float techSeiRate(BatteryTech t, float temp_c, float soc_pct) {
+    switch (t) {
+        case TECH_LIFEPO4:  return tech_LiFePO4_seiRate(temp_c, soc_pct);
+        case TECH_LTO:      return tech_LTO_seiRate(temp_c, soc_pct);
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_LCO:      return tech_LiIon_seiRate(temp_c, soc_pct);
+        default:            return 1.0f;
+    }
+}
+
+/** @brief Le lithium est-il la chimie de cette technologie ? (Li-ion, LFP, LTO) */
+inline bool techIsLithium(BatteryTech t) {
+    switch (t) {
+        case TECH_LIFEPO4:
+        case TECH_LTO:
+        case TECH_LION:
+        case TECH_LIPO:
+        case TECH_LMNO:
+        case TECH_NMC:
+        case TECH_NCA:
+        case TECH_LCO: return true;
+        default:       return false;
+    }
+}
+
+/**
  * @brief La technologie GAZE-t-elle en charge (loi PVsyst applicable) ?
  *
  * v2.7.0 — plomb seulement (FLOODED, AGM, GEL, PBC). Un lithium ne gazze pas
