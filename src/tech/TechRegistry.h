@@ -265,6 +265,22 @@ inline bool techIsLithium(BatteryTech t) {
 }
 
 /**
+ * @brief Le nickel est-il la chimie de cette technologie ? (NiMH, NiCd, NiZn)
+ *
+ * v2.9.0 — les trois ont en commun le signal de fin de charge par **−ΔV**
+ * (`tech_NiMh_endOfCharge` / `tech_NiCd_endOfCharge`) : c'est ce prédicat qui
+ * dit à la façade quand l'appliquer.
+ */
+inline bool techIsNickel(BatteryTech t) {
+    switch (t) {
+        case TECH_NIMH:
+        case TECH_NICD:
+        case TECH_NIZN: return true;
+        default:        return false;
+    }
+}
+
+/**
  * @brief La technologie GAZE-t-elle en charge (loi PVsyst applicable) ?
  *
  * v2.7.0 — plomb seulement (FLOODED, AGM, GEL, PBC). Un lithium ne gazze pas

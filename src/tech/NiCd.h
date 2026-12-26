@@ -69,3 +69,37 @@ inline bool tech_NiCd_endOfCharge(float dVdt_mV_per_min, float dTdt_C_per_min) {
     if (isfinite(dTdt_C_per_min)  && dTdt_C_per_min  >= 1.0f)   return true;
     return false;
 }
+
+// ============================================================
+// ÉTAPE NICKEL — EFFET MÉMOIRE (NiCd) — v2.9.0
+// ============================================================
+// L'effet mémoire du NiCd est la conséquence de cycles RÉPÉTÉS à faible
+// profondeur : la batterie « apprend » le niveau de décharge habituel et la
+// capacité au-delà devient difficile à restituer. C'est un phénomène de
+// CUMUL (nombre de cycles) aggravé par la faible profondeur.
+//
+// ⚠️ Formule INDICATIVE (ordre de grandeur, aucun calage) : elle ordonne
+//    (beaucoup de cycles peu profonds = pire), elle ne prédit pas un
+//    pourcentage de capacité perdue.
+// ============================================================
+
+/**
+ * @brief Fraction de capacité « piégée » par l'effet mémoire du NiCd.
+ *
+ *     piégé = min(0,5 ; (cycles / 1000) × (1 − DoD_moyen/100) × 0,5)
+ *
+ * Repères : 0 si les cycles sont profonds (DoD 100 %) ; 0,5 (le plafond) à
+ * 1000 cycles et DoD quasi nul.
+ *
+ * @param mean_dod_pct Profondeur de décharge MOYENNE des cycles (%)
+ * @param cycles       Nombre de cycles effectués
+ * @return fraction [0 ; 0,5] de la capacité nominale à retirer du SoC utile.
+ */
+inline float tech_NiCd_memoryFactor(float mean_dod_pct, float cycles) {
+    if (!isfinite(mean_dod_pct) || !isfinite(cycles)) return 0.0f;
+    if (cycles <= 0.0f) return 0.0f;
+    float dod = constrain(mean_dod_pct, 0.0f, 100.0f) / 100.0f;
+    float f = (cycles / 1000.0f) * (1.0f - dod) * 0.5f;
+    if (f < 0.0f) f = 0.0f;
+    return (f > 0.5f) ? 0.5f : f;
+}

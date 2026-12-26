@@ -78,3 +78,43 @@ inline bool tech_NiMh_endOfCharge(float dVdt_mV_per_min, float dTdt_C_per_min) {
     if (isfinite(dTdt_C_per_min)  && dTdt_C_per_min  >= 1.0f)  return true;
     return false;
 }
+
+// ============================================================
+// ÉTAPE NICKEL — SURCHARGE (NiMH) — v2.9.0
+// ============================================================
+// La fin de charge par −ΔV (v2.5.0) dit QUAND arrêter. Elle ne dit pas ce qui
+// se passe si l'on ne s'arrête pas : au-delà de C/10, un NiMH n'absorbe plus
+// la charge, il l'hydrolyse (échauffement + perte d'électrolyte). C'est le
+// régime de surcharge, et c'est le mode de vieillissement le plus destructeur
+// d'un NiMH.
+//
+// Seuil retenu : **C/10** — c'est la limite communément admise pour une charge
+// d'entretien (trickle) permanente sans dégât.
+// ============================================================
+
+/**
+ * @brief Le courant de charge est-il un courant de SURCHARGE (NiMH) ?
+ *
+ * @param I         Courant (A), > 0 en charge
+ * @param c_nominal Capacité nominale (Ah)
+ * @return true si `I > C/10` en charge : au-delà, la charge n'est plus absorbée
+ *         (elle s'hydrolyse) — échauffement et perte d'électrolyte.
+ *         false hors charge, ou si la capacité est inconnue.
+ */
+inline bool tech_NiMh_overcharge(float I, float c_nominal) {
+    if (!(I > 0.0f)) return false;
+    if (!(c_nominal > 0.0f) || !isfinite(c_nominal)) return false;
+    return I > (c_nominal / 10.0f);
+}
+
+/**
+ * @brief Excès de courant de charge au-delà du régime d'entretien (A).
+ *
+ * @return `max(0 ; I − C/10)` en A — la part du courant qui n'est plus
+ *         stockée mais dissipée. 0 hors charge.
+ */
+inline float tech_NiMh_overchargeCurrent(float I, float c_nominal) {
+    if (!(I > 0.0f) || !(c_nominal > 0.0f) || !isfinite(c_nominal)) return 0.0f;
+    float excess = I - c_nominal / 10.0f;
+    return (excess > 0.0f) ? excess : 0.0f;
+}

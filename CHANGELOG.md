@@ -2,6 +2,38 @@
 
 All notable changes to this project are documented here.
 
+## [2.9.0] - 2026-12-26 — étape Nickel : surcharge NiMH, effet mémoire NiCd
+
+### Ajouté — NiMH (`tech/NiMh.h`)
+
+- **`tech_NiMh_overcharge(I, c_nominal)`** — le courant de charge est-il un
+  courant de **surcharge** ? Seuil **C/10**, limite communément admise pour une
+  charge d'entretien permanente : au-delà, un NiMH n'absorbe plus la charge, il
+  l'hydrolyse (échauffement + perte d'électrolyte).
+- **`tech_NiMh_overchargeCurrent(I, c_nominal)`** — l'excès en A
+  (`max(0 ; I − C/10)`), la part du courant qui n'est plus stockée.
+
+### Ajouté — NiCd (`tech/NiCd.h`)
+
+- **`tech_NiCd_memoryFactor(mean_dod_pct, cycles)`** — fraction de capacité
+  « piégée » par l'**effet mémoire** :
+  `min(0,5 ; (cycles/1000) × (1 − DoD/100) × 0,5)`. 0 si les cycles sont
+  profonds ; 0,5 (plafond) à 1000 cycles et DoD quasi nul.
+  ⚠️ Formule **indicative** (aucun calage) : elle ordonne, elle ne prédit pas.
+
+### Ajouté — aiguillage (`tech/TechRegistry.h`)
+
+- **`techIsNickel(tech)`** — NiMH, NiCd, NiZn : les trois partagent le signal
+  de fin de charge par **−ΔV** (`tech_NiMh_endOfCharge` /
+  `tech_NiCd_endOfCharge`). C'est ce prédicat qui dit à la façade quand
+  l'appliquer.
+
+### Vérifié
+
+- Assertions de l'étape : **TOUT OK**.
+- Non-régression : sortie identique au bit près à la v2.3.0 (20 technos).
+- `pio run` (ESP8266) : SUCCESS.
+
 ## [2.8.0] - 2026-12-26 — étape Lithium : SEI par chimie, SOH par ESR, u_ancre LiFePO4
 
 ### Ajouté — lithium
