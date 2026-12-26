@@ -226,6 +226,23 @@ inline bool techOcvReliable(BatteryTech t) {
 }
 
 /**
+ * @brief La technologie GAZE-t-elle en charge (loi PVsyst applicable) ?
+ *
+ * v2.7.0 — plomb seulement (FLOODED, AGM, GEL, PBC). Un lithium ne gazze pas
+ * dans son domaine d'usage (le dégagement est un défaut, pas un régime), et
+ * les NiMH/NiCd ont leur propre signal de fin de charge (−ΔV, cf. tech/NiMh.h).
+ */
+inline bool techUsesGassing(BatteryTech t) {
+    switch (t) {
+        case TECH_FLOODED:
+        case TECH_AGM:
+        case TECH_GEL:
+        case TECH_PBC: return true;
+        default:       return false;
+    }
+}
+
+/**
  * @brief Auto-détection de la technologie par la tension (et le courant).
  *
  * ⚠️ L'ORDRE DES TESTS EST SIGNIFICATIF et reproduit celui de la v2.3.0 :

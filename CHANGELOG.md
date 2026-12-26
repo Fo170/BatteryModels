@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented here.
 
+## [2.7.0] - 2026-12-26 — étape Plomb : charge 3 phases, PSoC, corrosion
+
+### Ajouté — plomb (`tech/Pb.h`)
+
+- **`tech_Pb_chargeStage(V_cell, I, v_float_per_cell, v_abs_per_cell, i_float_max)`**
+  → `PB_STAGE_IDLE / BULK / ABSORPTION / FLOAT` (enum `PbChargeStage`).
+  La charge d'un plomb a **trois** phases ; le modèle savait *détecter* l'état
+  courant (`detectChargeState`), pas dire à quelle phase de charge il
+  correspond. ⚠️ FLOAT est testé **avant** ABSORPTION — une batterie en floating
+  est à une tension proche de l'absorption avec un courant faible (même piège
+  que `near_float` avant `in_rest` en v1.3.0).
+- **`tech_Pb_psocFactor(hours_in_psoc, hours_since_eq)`** — pénalité **PSoC**
+  (rester sous 80 % de SoC), même loi que
+  `BatteryLifePredictor::getSulfatationFactor()` : une seule implémentation.
+- **`tech_Pb_corrosionRate(temp_c)`** — vitesse **relative** de corrosion de
+  grille, ×2 par +10 °C (Q10 = 2), 1,0 à 25 °C. Relatif : il ordonne, il ne
+  prédit pas (aucun taux absolu calé).
+
+### Modifié — gazage paramétrable
+
+- `tech_Pb_gassingThreshold(temp_c, v_gas25, tempco)`,
+  `tech_Pb_gasCurrent(V_cell, temp_c, i_ref, delta, v_gas25, tempco)` et
+  `tech_Pb_chargeEfficiency(I, V_cell, temp_c, eta_base, i_ref, delta, v_gas25, tempco)`
+  prennent désormais leurs **constantes en arguments** (défauts inchangés :
+  0,45 A / 11,7 V⁻¹ / 2,35 V/cell / −0,005). La façade peut donc les régler
+  sans recompiler la librairie.
+- `techUsesGassing(BatteryTech)` (TechRegistry) — **plomb seulement**
+  (FLOODED, AGM, GEL, PBC) : un lithium ne gazze pas dans son domaine d'usage,
+  NiMH/NiCd ont leur propre signal (−ΔV).
+
+### Vérifié
+
+- Assertions du lot (phases, PSoC, corrosion, gazage paramétré) : **TOUT OK**.
+- Non-régression : sortie identique au bit près à la v2.3.0 pour les 20 technos.
+- `pio run` (ESP8266) : SUCCESS.
+
 ## [2.6.0] - 2026-12-26 — lot (c) : LiFePO4, Li-ion, NiFe/sodium, supercondensateur
 
 ### Ajouté — LiFePO4 (`tech/LiFePO4.h`)
