@@ -113,3 +113,75 @@ inline float tech_Supercap_esrAgingFactor(float temp_c, uint32_t cycles) {
     float f_cyc = 1.0f + 0.5f * ((float)cycles / 100000.0f);
     return f_T * f_cyc;
 }
+
+// ============================================================
+// ÉTAPE SUPERCONDENSATEUR — ÉNERGIE, SOH PAR ESR, FIN DE VIE — v2.11.0
+// ============================================================
+// Le supercondensateur est la seule technologie dont le SoC se calcule par
+// l'ÉNERGIE (`tech_Supercap_ocvToSoc`) — et pourtant aucune fonction ne
+// calculait cette énergie en Wh. Un bilan énergétique (ce que réclame
+// `SourceMask::ENERGY`, encore sans producteur) commence ici.
+//
+// Deuxième manque : le vieillissement d'un EDLC se lit sur l'ESR et sur la
+// capacité, avec des critères de fin de vie NORMALISÉS (ESR doublée OU
+// capacité −20 %). Rien ne les exprimait.
+// ============================================================
+
+/**
+ * @brief Énergie stockée AU-DESSUS de la tension mini (Wh).
+ *
+ *     E = ½ · C · (V² − V_min²) / 3600
+ *
+ * ⚠️ La référence est `V_min`, pas 0 V : sous `V_min`, l'énergie n'est pas
+ *    exploitable (et le convertisseur décroche). C'est la même convention que
+ *    le SoC par énergie (`tech_Supercap_ocvToSoc`).
+ *
+ * @param capacitance_F   Capacité en farads
+ * @param v_cell          Tension par cellule (V)
+ * @param v_min_per_cell  Tension mini par cellule (V)
+ * @return énergie en Wh ; 0 si la tension est sous le minimum ou si l'entrée
+ *         est invalide.
+ */
+inline float tech_Supercap_energyWh(float capacitance_F, float v_cell,
+                                    float v_min_per_cell) {
+    if (!isfinite(capacitance_F) || capacitance_F <= 0.0f) return 0.0f;
+    if (!isfinite(v_cell) || !isfinite(v_min_per_cell)) return 0.0f;
+    if (v_cell <= v_min_per_cell) return 0.0f;
+    float e = 0.5f * capacitance_F * (v_cell * v_cell - v_min_per_cell * v_min_per_cell);
+    return e / 3600.0f;
+}
+
+/**
+ * @brief SOH (%) déduit de la croissance de l'ESR d'un supercondensateur.
+ *
+ * Critère de fin de vie EDLC : **ESR doublée** (facteur 2) — identique au
+ * lithium-ion, d'où la même loi linéaire :
+ *
+ *     SOH_ESR = 100 · (2 − facteur)     borné [0 ; 100]
+ *
+ * @param esrFactor ESR actuelle / ESR d'origine (1,0 = neuf)
+ * @return 100 à 1,0 ; 50 à 1,5 ; 0 à 2,0. 100 si l'entrée est invalide.
+ */
+inline float tech_Supercap_sohFromEsr(float esrFactor) {
+    if (!isfinite(esrFactor) || esrFactor <= 1.0f) return 100.0f;
+    float soh = 100.0f * (2.0f - esrFactor);
+    if (soh < 0.0f) soh = 0.0f;
+    return soh;
+}
+
+/**
+ * @brief Fin de vie d'un supercondensateur : ESR doublée OU capacité −20 %.
+ *
+ * Les deux critères sont NORMALISÉS et se cumulent en OU logique : un EDLC est
+ * en fin de vie dès que l'un des deux est atteint (c'est la définition
+ * constructeur habituelle).
+ *
+ * @param esrFactor  ESR actuelle / ESR d'origine (1,0 = neuf)
+ * @param capFactor  Capacité actuelle / capacité d'origine (1,0 = neuf)
+ * @return true si `esrFactor ≥ 2,0` ou `capFactor ≤ 0,8`.
+ */
+inline bool tech_Supercap_isEol(float esrFactor, float capFactor) {
+    if (isfinite(esrFactor) && esrFactor >= 2.0f) return true;
+    if (isfinite(capFactor) && capFactor <= 0.8f) return true;
+    return false;
+}

@@ -2,6 +2,36 @@
 
 All notable changes to this project are documented here.
 
+## [2.11.0] - 2026-12-26 — étape Supercondensateur : énergie, SOH par ESR, EOL
+
+### Ajouté — supercondensateur (`tech/Supercap.h`)
+
+- **`tech_Supercap_energyWh(capacitance_F, v_cell, v_min_per_cell)`** —
+  l'énergie stockée **au-dessus de `V_min`** :
+  `E = ½·C·(V² − V_min²)/3600`. Le supercondensateur est la seule technologie
+  dont le SoC est calculé **par l'énergie** — et aucune fonction ne calculait
+  cette énergie en Wh. C'est le point de départ d'un bilan énergétique (ce que
+  réclame `SourceMask::ENERGY`, toujours sans producteur).
+  ⚠️ La référence est `V_min`, pas 0 V : sous `V_min` l'énergie n'est pas
+  exploitable (le convertisseur décroche) — même convention que le SoC.
+- **`tech_Supercap_sohFromEsr(esrFactor)`** — SOH par **ESR** :
+  `100·(2 − facteur)` borné [0 ; 100] (critère de fin de vie : ESR doublée).
+- **`tech_Supercap_isEol(esrFactor, capFactor)`** — **fin de vie normalisée**
+  d'un EDLC : `ESR ≥ 2×` **OU** `capacité ≤ 80 %` (les deux critères
+  constructeur habituels, en OU logique).
+
+### Ajouté — aiguillage (`tech/TechRegistry.h`)
+
+- **`techSohFromEsr(tech, esrFactor)`** — lithium et supercondensateur
+  partagent le même critère (ESR doublée) et la même loi ; **−1** pour les
+  technologies dont la fin de vie se lit ailleurs (plomb, nickel, alkaline).
+
+### Vérifié
+
+- Assertions de l'étape : **TOUT OK**.
+- Non-régression : sortie identique au bit près à la v2.3.0 (20 technos).
+- `pio run` (ESP8266) : SUCCESS.
+
 ## [2.10.0] - 2026-12-26 — étape NiFe/Sodium : ancres de SoC SANS OCV
 
 ### Le problème

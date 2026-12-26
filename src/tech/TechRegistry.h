@@ -311,6 +311,22 @@ inline bool techIsNickel(BatteryTech t) {
 }
 
 /**
+ * @brief SOH (%) déduit de la croissance de l'ESR — par technologie.
+ *
+ * v2.11.0 — lithium et supercondensateur partagent le même critère de fin de
+ * vie (**ESR doublée**) et donc la même loi `100·(2 − facteur)`.
+ *
+ * @param esrFactor ESR actuelle / ESR d'origine (1,0 = neuf)
+ * @return SOH en % ; **−1** si la technologie ne se juge pas sur l'ESR
+ *         (plomb, nickel, alkaline… : leur fin de vie se lit ailleurs).
+ */
+inline float techSohFromEsr(BatteryTech t, float esrFactor) {
+    if (techIsLithium(t)) return tech_LiIon_sohFromEsr(esrFactor);
+    if (t == TECH_SUPERCAP) return tech_Supercap_sohFromEsr(esrFactor);
+    return -1.0f;
+}
+
+/**
  * @brief La technologie GAZE-t-elle en charge (loi PVsyst applicable) ?
  *
  * v2.7.0 — plomb seulement (FLOODED, AGM, GEL, PBC). Un lithium ne gazze pas
