@@ -46,3 +46,35 @@ inline float tech_NiMh_ocvToSoc(float V_cell, const TechParams& tp) {
 inline float tech_NiMh_socToOcv(float soc, const TechParams& tp) {
     return ocvFromSocPoly(tp.ocv, soc);
 }
+
+// ============================================================
+// LOT (b) — FIN DE CHARGE DU NiMH (−ΔV / ΔT) — v2.5.0
+// ============================================================
+// Ce que la v2.4.0 ne savait PAS faire : la fin de charge d'un NiMH/NiCd ne se
+// voit pas à la TENSION (elle monte puis retombe), elle se voit à sa PENTE.
+// La méthode normalisée est le « −ΔV » : quand la tension CESSES de monter et
+// commence à redescendre, la charge est finie. Le « ΔT/Δt » (élévation de
+// température) sert de garde quand la tension est bruitée.
+//
+// Seuils TYPIQUES (BU-403 / pratique des chargeurs) — à caler sur le chargeur :
+//     NiMH : −ΔV ≤ −5 mV/cellule par minute   OU   dT/dt ≥ 1 °C/min
+//     NiCd : −ΔV ≤ −10 mV/cellule par minute  OU   dT/dt ≥ 1 °C/min
+//
+// ⚠️ Un NiMH qui ne voit JAMAIS son −ΔV (charge lente, T basse) est en
+//    surcharge permanente : c'est le mode de vieillissement le plus destructeur.
+//    Ces fonctions ne décident pas d'arrêter la charge — elles SIGNALENT.
+// ============================================================
+
+/**
+ * @brief Fin de charge NiMH détectée par −ΔV ou par élévation de température.
+ *
+ * @param dVdt_mV_per_min  Pente de tension par cellule (mV/min). NÉGATIVE quand
+ *                         la tension redescend — c'est le signal recherché.
+ * @param dTdt_C_per_min   Pente de température (°C/min), ≥ 0 en charge.
+ * @return true si l'un des deux critères est atteint.
+ */
+inline bool tech_NiMh_endOfCharge(float dVdt_mV_per_min, float dTdt_C_per_min) {
+    if (isfinite(dVdt_mV_per_min) && dVdt_mV_per_min <= -5.0f) return true;
+    if (isfinite(dTdt_C_per_min)  && dTdt_C_per_min  >= 1.0f)  return true;
+    return false;
+}

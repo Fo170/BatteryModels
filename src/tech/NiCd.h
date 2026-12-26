@@ -46,3 +46,26 @@ inline float tech_NiCd_ocvToSoc(float V_cell, const TechParams& tp) {
 inline float tech_NiCd_socToOcv(float soc, const TechParams& tp) {
     return ocvFromSocPoly(tp.ocv, soc);
 }
+
+// ============================================================
+// LOT (b) — FIN DE CHARGE DU NiCd (−ΔV / ΔT) — v2.5.0
+// ============================================================
+// Même principe que le NiMH (cf. tech/NiMh.h) avec un seuil −ΔV plus large :
+// le NiCd a un plateau de fin de charge plus marqué, et un −ΔV trop sensible
+// déclenche sur le bruit.
+//
+// Seuils TYPIQUES (BU-403) : −ΔV ≤ −10 mV/cellule par minute, ou dT/dt ≥ 1 °C/min.
+// ============================================================
+
+/**
+ * @brief Fin de charge NiCd détectée par −ΔV ou par élévation de température.
+ *
+ * @param dVdt_mV_per_min  Pente de tension par cellule (mV/min), négative en fin de charge.
+ * @param dTdt_C_per_min   Pente de température (°C/min).
+ * @return true si l'un des deux critères est atteint.
+ */
+inline bool tech_NiCd_endOfCharge(float dVdt_mV_per_min, float dTdt_C_per_min) {
+    if (isfinite(dVdt_mV_per_min) && dVdt_mV_per_min <= -10.0f) return true;
+    if (isfinite(dTdt_C_per_min)  && dTdt_C_per_min  >= 1.0f)   return true;
+    return false;
+}

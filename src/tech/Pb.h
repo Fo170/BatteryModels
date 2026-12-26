@@ -113,3 +113,95 @@ inline BatteryTech tech_Pb_autoDetectPick(float r_int_mOhm) {
     }
     return TECH_FLOODED;
 }
+
+// ============================================================
+// LOT (b) — GAZAGE ET HYSTÉRÉSIE DU PLOMB — v2.5.0
+// ============================================================
+// Ce que la v2.4.0 ne faisait PAS : le gazage n'était qu'un couple de
+// paramètres (`setGassing(v_gas_per_cell, k_gas)`) appliqué en soustrayant une
+// surtension de la tension terminale. Il manquait la loi qui relie le gazage au
+// COURANT — celle qui dit combien d'Ah entrés partent en gaz plutôt qu'en
+// charge.
+//
+// LOI (forme PVsyst) :
+//     V_gas(T) = V_gas25 + tempco · (T − 25)          V/cell
+//     I_gas    = I_ref · exp( Δ · (V_cell − V_gas(T)) )   A
+//     η_chg    = min( η_base , 1 − I_gas / I )        borné [0 ; η_base]
+//
+// Constantes normalisées plomb (pas régressées ici) :
+//     V_gas25 = 2,35 V/cell   seuil de dégagement (IEC 61427 / BU-403)
+//     Δ       = 11,7 V⁻¹      pente exponentielle (PVsyst)
+//     I_ref   = 0,45 A        courant de dégagement au seuil (calé sur un bilan
+//                             d'énergie réel : 87,90 Ah entrés / 57,10 Ah
+//                             sortis => η aller-retour 0,650 ; 0,45 A redonne
+//                             0,6509, soit 0,2 % d'erreur)
+//     tempco  = −0,005 V/°C/cell  le seuil BAISSE quand T monte
+//                             (⚠️ ce n'est PAS la compensation de charge
+//                             −3 mV/°C/cell, qui est une règle de chargeur)
+//
+// ⚠️ Ces constantes sont des VALEURS TYPIQUES : `I_ref` est le seul paramètre
+//    calé, et il l'a été sur une installation. À recalibrer par bilan
+//    d'énergie sur une autre batterie.
+// ============================================================
+
+/** @brief Seuil de dégagement gazeux (V/cell) à la température donnée. */
+inline float tech_Pb_gassingThreshold(float temp_c) {
+    return 2.35f + (-0.005f) * (temp_c - 25.0f);
+}
+
+/**
+ * @brief Courant de dégagement gazeux (A) à la tension et température données.
+ *
+ * @param V_cell  Tension PAR CELLULE (V)
+ * @param temp_c  Température (°C)
+ * @return I_gas ≥ 0 en A ; +INFINITY si `expf` déborde (tension très au-dessus
+ *         du seuil, ou nombre de cellules incohérent). L'appelant doit traiter
+ *         l'infini comme « tout le courant part en gaz » (η = 0), jamais comme
+ *         « pas de gazage » : c'est un échec FERMÉ.
+ */
+inline float tech_Pb_gasCurrent(float V_cell, float temp_c) {
+    const float I_REF = 0.45f;    // A   — calé (cf. en-tête)
+    const float DELTA = 11.7f;    // V⁻¹ — PVsyst
+    float v_gas = tech_Pb_gassingThreshold(temp_c);
+    float ig = I_REF * expf(DELTA * (V_cell - v_gas));
+    if (!isfinite(ig)) return INFINITY;
+    return (ig < 0.0f) ? 0.0f : ig;
+}
+
+/**
+ * @brief Rendement faradique de CHARGE corrigé du gazage.
+ *
+ * @param I         Courant de charge (A), > 0
+ * @param V_cell    Tension par cellule (V)
+ * @param temp_c    Température (°C)
+ * @param eta_base  Rendement plafond sans gazage (plomb : 0,80–0,90)
+ * @return η ∈ [0 ; eta_base]. Décharge ou I ≤ 0 : `eta_base` inchangé.
+ *
+ * ⚠️ ÉCHEC FERMÉ : un I_gas non fini (débordement) renvoie 0 — tout le courant
+ *    part en gaz. Renvoyer `eta_base` réactiverait le sur-comptage de charge
+ *    que cette loi existe pour supprimer.
+ */
+inline float tech_Pb_chargeEfficiency(float I, float V_cell, float temp_c,
+                                      float eta_base) {
+    if (!(I > 0.0f)) return eta_base;
+    float ig = tech_Pb_gasCurrent(V_cell, temp_c);
+    if (!isfinite(ig)) return 0.0f;          // échec fermé
+    float eta = 1.0f - ig / I;
+    if (!isfinite(eta)) return 0.0f;
+    if (eta > eta_base) eta = eta_base;      // le gazage ne peut que RÉDUIRE
+    if (eta < 0.0f) eta = 0.0f;
+    return eta;
+}
+
+// ------------------------------------------------------------
+// HYSTÉRÉSIE — réglage recommandé pour le plomb
+// ------------------------------------------------------------
+// `BatteryModelPhy::setHysteresis(h_max, gamma)` implémente une hystérésis à
+// UN état. Les valeurs ci-dessous sont celles qui étaient documentées dans le
+// modèle : elles manquaient d'accesseur, donc chaque projet les recopiait.
+
+/** @brief Amplitude d'hystérésis recommandée (V/cell) — plomb : 0,2 V/cell. */
+inline float tech_Pb_hysteresisMaxPerCell() { return 0.2f; }
+
+/** @brief Constante de temps d'hystérésis recommandée (1/s) — bascule en ~10 min. */
+inline float tech_Pb_hysteresisGammaPerS() { return 1.0f / 300.0f; }

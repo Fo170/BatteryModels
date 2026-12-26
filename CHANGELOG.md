@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented here.
 
+## [2.5.0] - 2026-12-26 — lot (b) : gazage du plomb, fin de charge NiMH/NiCd
+
+### Ajouté — plomb (`tech/Pb.h`)
+
+- `tech_Pb_gassingThreshold(temp_c)` — seuil de dégagement gazeux (V/cell) :
+  `V_gas(T) = 2,35 + (−0,005)·(T − 25)`.
+- `tech_Pb_gasCurrent(V_cell, temp_c)` — **loi PVsyst** du courant de gazage :
+  `I_gas = I_ref · exp(Δ · (V_cell − V_gas(T)))`, `I_ref = 0,45 A`,
+  `Δ = 11,7 V⁻¹`. Renvoie `+INFINITY` si `expf` déborde.
+- `tech_Pb_chargeEfficiency(I, V_cell, temp_c, eta_base)` — rendement de charge
+  corrigé : `η = min(η_base, 1 − I_gas/I)` borné `[0 ; η_base]`, **échec fermé**
+  (un `I_gas` non fini donne `η = 0`, jamais `η_base`).
+- `tech_Pb_hysteresisMaxPerCell()` (0,2 V/cell) et
+  `tech_Pb_hysteresisGammaPerS()` (1/300 s) — réglages d'hystérésis qui
+  n'avaient pas d'accesseur (chaque projet les recopiait).
+
+Pourquoi : le gazage n'était qu'une **surtension soustraite** de la tension
+terminale (`setGassing(v_gas, k_gas)`). Il manquait la loi qui relie le gazage
+au **courant** — celle qui dit combien d'Ah entrés partent en gaz. Sans elle,
+η constant (0,90) sur-comptait la charge : mesuré sur une installation,
+87,90 Ah entrés pour 57,10 Ah sortis (η aller-retour 0,650).
+
+### Ajouté — NiMH / NiCd (`tech/NiMh.h`, `tech/NiCd.h`)
+
+- `tech_NiMh_endOfCharge(dVdt_mV_per_min, dTdt_C_per_min)` — fin de charge par
+  **−ΔV** (≤ −5 mV/cell/min) ou **dT/dt** (≥ 1 °C/min).
+- `tech_NiCd_endOfCharge(...)` — idem avec le seuil NiCd (**−10 mV/cell/min**).
+
+Pourquoi : la fin de charge d'un NiMH/NiCd ne se voit pas à la tension mais à
+sa **pente**. Le modèle ne savait que détecter un état de charge, pas signaler
+cette fin — or un NiMH qui ne voit jamais son −ΔV reste en surcharge.
+
+### Vérifié
+
+- 23 assertions du lot (seuils, monotonies, bornes, échec fermé, NaN) : **TOUT OK**.
+- Non-régression : sortie **identique au bit près** à la v2.3.0 pour les
+  20 technologies (harness natif `g++`, diff vide).
+- `pio run` (ESP8266 `d1_mini`) : SUCCESS, RAM 32 688 o, Flash 305 291 o.
+
 ## [2.3.0] - 2026-10-24
 
 ### 🐛 Corrigé — un saut d'ancre OCV de 0,33 V
