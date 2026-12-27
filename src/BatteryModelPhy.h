@@ -732,6 +732,21 @@ public:
         return true;
     }
 
+    /**
+     * @brief Incertitude (POINTS de SoC) d'une ancre OCV à cette tension — v2.13.0.
+     *
+     * Même rôle que `isOcvReliable()` pour la QUALITÉ : la façade `BatteryKalman`
+     * n'a pas à connaître la chimie, elle demande au modèle combien vaut son
+     * ancre. Un LiFePO4 sur son plateau répond jusqu'à ~29 points, un NiFe 15,
+     * un sodium 10, une OCV franche 1.
+     *
+     * @param V_cell Tension par cellule (V) — la réponse du LiFePO4 en dépend
+     * @return points de SoC (≥ 0) ; 0 si la tension sort de la plage de la chimie
+     */
+    float ocvAnchorUncertaintyPct(float V_cell) const {
+        return techOcvAnchorUncertaintyPct(tech, V_cell);
+    }
+
     // ============================================================
     // GETTERS / SETTERS
     // ============================================================

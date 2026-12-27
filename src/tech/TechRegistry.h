@@ -226,6 +226,32 @@ inline bool techOcvReliable(BatteryTech t) {
 }
 
 /**
+ * @brief Incertitude (en POINTS de SoC) d'une ancre OCV — par technologie.
+ *
+ * v2.13.0 — les briques existaient (v2.6.0 : NiFe 15 pts, sodium 10 pts ;
+ * v2.8.0 : LiFePO4 `100·(1−confiance)`) mais **rien ne les aiguillait** : la
+ * seule incertitude d'ancre connue du filtre était une constante par NATURE
+ * d'ancre (`ANCHOR_SOC_SIGMA_REST` = 1 point), donc un LiFePO4 posé sur son
+ * plateau — où 50 mV séparent 50 points de SoC — était crédité de ±1 point.
+ *
+ * ⚠️ Le défaut **1,0 point** est la valeur d'une OCV franche : c'est
+ *    `ANCHOR_SOC_SIGMA_REST` de `BatteryKalman`, qui prend le MAXIMUM des deux.
+ *
+ * @param V_cell Tension par cellule de l'ancre (V) — la table du LiFePO4 en
+ *               dépend (plateau vs zone pentue)
+ * @return 1,0 par défaut ; **100** (ancre inexploitable) si la tension sort de
+ *         la plage du LiFePO4 (3,0–3,6 V/cell).
+ */
+inline float techOcvAnchorUncertaintyPct(BatteryTech t, float V_cell) {
+    switch (t) {
+        case TECH_LIFEPO4: return tech_LiFePO4_ocvAnchorUncertaintyPct(V_cell);
+        case TECH_NIFE:    return tech_NiFe_ocvAnchorUncertaintyPct();
+        case TECH_SODIUM:  return tech_Sodium_ocvAnchorUncertaintyPct();
+        default:           return 1.0f;
+    }
+}
+
+/**
  * @brief Vitesse RELATIVE de croissance SEI (vieillissement calendaire).
  *
  * v2.8.0 — la loi existait pour la famille Li-ion (`tech_LiIon_seiRate`), elle

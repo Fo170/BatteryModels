@@ -78,29 +78,32 @@ inline bool tech_LiFePO4_autoDetectMatch(float V_cell) {
 // LOT (c) — CONFIANCE DE PLATEAU ET RISQUE DE PLATING — v2.6.0
 // ============================================================
 // Ce que la v2.4.0 ne savait PAS faire : dire QUAND une mesure d'OCV est
-// crédible sur un LiFePO4. Son plateau est si plat (3,20–3,30 V sur ~70 % de
-// la capacité) qu'une variation de 10 mV y vaut des dizaines de points de SoC :
-// une ancre OCV y est presque sans information, alors que le modèle la traite
-// comme une mesure franche.
+// crédible sur un LiFePO4. Son plateau est si plat (3,25–3,35 V sur 50 points
+// de SoC, soit 2 mV par point) qu'une erreur de lecture de 5 mV y vaut 2,5
+// points de SoC — contre 0,3 point en zone pentue (15 mV par point).
 // ============================================================
 
 /**
- * @brief Confiance [0 ; 1] à accorder à une ancre OCV à cette tension.
+ * @brief DÉTECTEUR de plateau : [0 ; 1], 1 = la courbe est plate ici.
+ *
+ * ⚠️ **v2.13.0 — ce n'est PAS une confiance d'ancre.** Le nom et le `@brief`
+ *    d'origine (« confiance à accorder à une ancre OCV ») étaient trompeurs :
+ *    la formule récompense une pente FAIBLE, donc elle vaut 0,71 sur le plateau
+ *    et 0,20 en zone pentue — alors que c'est la zone pentue qui donne la
+ *    meilleure résolution en tension. Ce que la fonction mesure vraiment, c'est
+ *    « suis-je sur le plateau ? » (question légitime : cf. `autoDetectMatch`).
+ *    L'incertitude d'ancre, elle, est `tech_LiFePO4_ocvAnchorUncertaintyPct()`.
  *
  * On mesure la PENTE de la table : on avance de 10 points de SoC et on regarde
  * de combien la tension bouge, puis on ramène à l'unité de SoC (×10), comme
  * le fait `tech_LiFePO4_autoDetectMatch()` :
  *     pente = (V(s + 10 %) − V(s)) / 0,1      [V par unité de SoC, 0..1]
- *     confiance = 1 / (1 + |pente| / 0,5)
+ *     plateau = 1 / (1 + |pente| / 0,5)
  *
  * Repères sur la table LiFePO4 actuelle :
- *     pente 0,2 (la plus plate : 3,25–3,35 V) -> confiance 0,71
- *     pente 0,5 (seuil d'auto-détection)      -> confiance 0,50
- *     pente 2,0 (zone pentue, 3,45–3,60 V)    -> confiance 0,20
- *
- * ⚠️ Le maximum RÉEL de la table est 0,71, pas 1,00 : le plateau du LiFePO4
- *    n'est pas parfaitement plat (50 mV sur 50 points de SoC). Une ancre OCV
- *    de LiFePO4 ne mérite donc jamais une confiance totale.
+ *     pente 0,2 (la plus plate : 3,25–3,35 V) -> 0,71 (plateau)
+ *     pente 0,5 (seuil d'auto-détection)      -> 0,50
+ *     pente 2,0 (zone pentue, 3,45–3,60 V)    -> 0,20 (hors plateau)
  *
  * @param V_cell Tension par cellule (V)
  * @return 0 si la tension sort de la plage LiFePO4 (3,0–3,6 V/cell).
@@ -158,19 +161,59 @@ inline float tech_LiFePO4_seiRate(float temp_c, float soc_pct) {
 }
 
 /**
- * @brief Incertitude (en POINTS de SoC) d'une ancre OCV sur le PLATEAU.
+ * @brief Écart-type de lecture retenu pour une OCV au repos, par cellule (V).
  *
- * Complément de `tech_LiFePO4_plateauConfidence()` : l'arbitre et le validateur
- * de segment travaillent en POINTS de SoC (comme pour NiFe/sodium), pas en
- * confiance 0..1.
- *     u_ancre = 100 · (1 − confiance)
- * Repères : plateau (confiance 0,71) -> 29 points ; zone pentue (0,20) -> 80.
+ * Sert à convertir une PENTE (V par point de SoC) en incertitude (points de SoC).
+ * 5 mV/cellule : ordre de grandeur d'un INA226 plus la décroissance de
+ * polarisation résiduelle après le repos que la détection LiFePO4 exige déjà.
+ */
+#ifndef BATTERYMODELS_LIFEPO4_OCV_SIGMA_V
+#define BATTERYMODELS_LIFEPO4_OCV_SIGMA_V   0.005f
+#endif
+
+/**
+ * @brief Incertitude (en POINTS de SoC) d'une ancre OCV du LiFePO4.
+ *
+ *     u_ancre = σ_V / (dV/dSoC)        [points de SoC]
+ *
+ * La pente est mesurée **localement**, sur une fenêtre de ±5 points de SoC
+ * CENTRÉE sur le SoC estimé et bornée à [0 ; 100] — pas sur un pas de +10
+ * points qui, en haut de la table, se fait écraser par la borne 100 %.
+ *
+ * Repères sur la table actuelle (σ_V = 5 mV/cellule) :
+ *     plateau 3,25–3,35 V (2 mV/point) -> **2,5 points**
+ *     zone pentue 3,45–3,60 V (15 mV/pt) -> **0,3 point**
+ *
+ * ⚠️ **v2.13.0 — la brique était INVERSÉE.** Elle valait
+ *    `100·(1 − plateauConfidence)` et `plateauConfidence` récompense une pente
+ *    FAIBLE : le plateau recevait 29 points (par chance plausible) et la zone
+ *    PENTUE 75 à 80 points — l'exact contraire de la physique, où une courbe
+ *    raide donne une bien MEILLEURE résolution en tension. Le détecteur de
+ *    plateau reste juste pour ce qu'il mesure (être sur le plateau) ; il ne
+ *    mesurait pas ce qu'on lui demandait ici.
  *
  * @param V_cell Tension par cellule (V)
- * @return 100 hors plage LiFePO4 (l'ancre n'y est pas exploitable du tout).
+ * @return points de SoC ; **100** hors plage LiFePO4 (3,0–3,6 V/cell) — ancre
+ *         inexploitable.
  */
 inline float tech_LiFePO4_ocvAnchorUncertaintyPct(float V_cell) {
-    float c = tech_LiFePO4_plateauConfidence(V_cell);
-    if (c <= 0.0f) return 100.0f;
-    return 100.0f * (1.0f - c);
+    if (V_cell < 3.0f || V_cell > 3.6f) return 100.0f;
+
+    float soc_est = ocvTableInterp(OCV_LIFEPO4, 7, V_cell);
+    float lo = soc_est - 5.0f;
+    float hi = soc_est + 5.0f;
+    if (lo < 0.0f)   lo = 0.0f;
+    if (hi > 100.0f) hi = 100.0f;
+    float ds = hi - lo;
+    if (!(ds > 0.0f)) return 100.0f;
+
+    float v_lo = ocvTableInterpInverse(OCV_LIFEPO4, 7, lo);
+    float v_hi = ocvTableInterpInverse(OCV_LIFEPO4, 7, hi);
+    float slope_per_point = fabsf(v_hi - v_lo) / ds;      // V par point de SoC
+    if (!(slope_per_point > 0.0f)) return 100.0f;
+
+    float u = BATTERYMODELS_LIFEPO4_OCV_SIGMA_V / slope_per_point;
+    if (!isfinite(u)) return 100.0f;
+    if (u > 100.0f) u = 100.0f;
+    return u;
 }

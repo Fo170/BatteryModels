@@ -2,6 +2,52 @@
 
 All notable changes to this project are documented here.
 
+## [2.13.0] - 2026-12-27 — incertitude d'ancre OCV : aiguillage + brique LiFePO4 inversée
+
+### Le problème
+
+Les briques d'incertitude d'ancre existaient (v2.6.0 : NiFe 15 pts, sodium
+10 pts ; v2.8.0 : LiFePO4 `100·(1−confiance)`) mais **rien ne les aiguillait** :
+le seul chiffre connu du filtre était une constante par NATURE d'ancre
+(±1 point pour un repos long). Un LiFePO4 posé sur son plateau — où 2 mV valent
+1 point de SoC — était donc crédité de ±1 point.
+
+### Corrigé — `tech_LiFePO4_ocvAnchorUncertaintyPct()` était **INVERSÉE**
+
+Elle valait `100·(1 − plateauConfidence)`, et `plateauConfidence` récompense une
+pente **FAIBLE** : le plateau recevait **29 points** (par chance plausible) et la
+zone **pentue 75 à 80 points** — l'exact contraire de la physique, où une courbe
+raide donne une bien meilleure résolution en tension.
+
+Désormais, la pente est mesurée **localement** sur une fenêtre de ±5 points
+CENTRÉE sur le SoC estimé et bornée à [0 ; 100] (le pas de +10 points du
+détecteur s'écrasait contre la borne 100 % en haut de table) :
+
+    u_ancre = σ_V / (dV/dSoC)        [points de SoC]
+
+`σ_V = BATTERYMODELS_LIFEPO4_OCV_SIGMA_V` (5 mV/cellule, surchargeable avant
+`#include`). Repères : **plateau 2,5 points**, **zone pentue 0,3 point**.
+
+`tech_LiFePO4_plateauConfidence()` garde sa formule : c'est un **détecteur de
+plateau** (« suis-je sur le plateau ? »), pas une confiance d'ancre — son
+`@brief` disait le contraire et a été corrigé.
+
+### Ajouté — aiguillage (`tech/TechRegistry.h`)
+
+- **`techOcvAnchorUncertaintyPct(tech, V_cell)`** — LiFePO4 → la brique,
+  NiFe → 15, sodium → 10, **1,0 point** pour une OCV franche (plomb, Li-ion,
+  LTO, supercap, nickel). La tension en argument : la réponse du LiFePO4 en dépend.
+- **`BatteryModel::ocvAnchorUncertaintyPct(V_cell)`** — la méthode que
+  `BatteryKalman` appelle (même rôle que `isOcvReliable()` pour la qualité) : le
+  filtre n'a pas à connaître la chimie.
+
+### Vérifié
+
+- 17 assertions de l'étape : **TOUT OK** — dont « le pentu est MIEUX que le
+  plateau » (l'inverse exact de la v2.8.0) et « 100 points hors plage ».
+- Non-régression : sortie identique au bit près à la v2.3.0 (20 technos).
+- `pio run` : SUCCESS.
+
 ## [2.12.0] - 2026-12-27 — étape LTO : sécurité thermique et charge à froid
 
 ### Le problème
