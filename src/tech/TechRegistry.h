@@ -295,6 +295,44 @@ inline bool techIsLithium(BatteryTech t) {
 }
 
 /**
+ * @brief Risque d'emballement thermique [0 ; 1] — par technologie.
+ *
+ * v2.12.0 — la façade appelait `tech_LiIon_thermalRunawayRisk()` pour TOUT le
+ * lithium, donc le **LTO** héritait de la rampe Li-ion (1,00 dès 80 °C). Un LTO
+ * n'est pas un Li-ion : anode spinelle à 1,55 V, pas d'oxygène libéré avant
+ * ~120 °C → il a sa propre loi (`tech_LTO_thermalRunawayRisk`).
+ *
+ * @return 0 hors lithium (plomb, nickel, supercondensateur…).
+ */
+inline float techThermalRunawayRisk(BatteryTech t, float temp_c) {
+    switch (t) {
+        case TECH_LTO: return tech_LTO_thermalRunawayRisk(temp_c);
+        default:       return techIsLithium(t) ? tech_LiIon_thermalRunawayRisk(temp_c)
+                                               : 0.0f;
+    }
+}
+
+/**
+ * @brief Risque de dépôt de lithium (plating) en charge — par technologie.
+ *
+ * v2.12.0 — la brique LiFePO4 existait depuis v2.8.0 sans être aiguillée. Le
+ * critère « charge sous 0 °C » est commun à Li-ion / LiFePO4 ; le **LTO** y
+ * échappe (charge possible jusqu'à −30 °C, `tech_LTO_platingRisk`).
+ *
+ * @param temp_c  Température (°C)
+ * @param current Courant (A), > 0 en charge
+ * @return false hors lithium.
+ */
+inline bool techPlatingRisk(BatteryTech t, float temp_c, float current) {
+    switch (t) {
+        case TECH_LTO:     return tech_LTO_platingRisk(temp_c, current);
+        case TECH_LIFEPO4: return tech_LiFePO4_platingRisk(temp_c, current);
+        default:           return techIsLithium(t) ? tech_LiIon_platingRisk(temp_c, current)
+                                                   : false;
+    }
+}
+
+/**
  * @brief Le nickel est-il la chimie de cette technologie ? (NiMH, NiCd, NiZn)
  *
  * v2.9.0 — les trois ont en commun le signal de fin de charge par **−ΔV**

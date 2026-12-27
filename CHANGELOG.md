@@ -2,6 +2,50 @@
 
 All notable changes to this project are documented here.
 
+## [2.12.0] - 2026-12-27 — étape LTO : sécurité thermique et charge à froid
+
+### Le problème
+
+Le LTO était traité comme **n'importe quel lithium** :
+
+- `thermalRisk()` de la façade appelait `tech_LiIon_thermalRunawayRisk()` pour
+  TOUT le lithium → le LTO héritait d'une rampe **45 → 80 °C** alors que son
+  anode spinelle (~1,55 V vs Li⁺/Li) ne s'emballe pas avant ~120 °C ;
+- la brique de **dépôt de lithium** (`tech_LiFePO4_platingRisk`, v2.6.0) disait
+  « charge sous 0 °C = danger » — vrai pour Li-ion et LiFePO4, **faux pour le
+  LTO** qui se charge jusqu'à −30 °C.
+
+### Ajouté — LTO (`tech/LTO.h`)
+
+- **`tech_LTO_thermalRunawayRisk(temp_c)`** — **0 jusqu'à 120 °C**, puis rampe
+  linéaire jusqu'à 1 à **200 °C** (échec fermé sur `NaN`). Un Li-ion est déjà à
+  1,00 dès 80 °C : ce n'est pas la même chimie, ce n'est pas la même loi.
+- **`tech_LTO_platingRisk(temp_c, current)`** — dépôt de lithium seulement en
+  charge **sous −30 °C** (au lieu de 0 °C).
+
+### Ajouté — famille Li-ion (`tech/LiIon.h`)
+
+- **`tech_LiIon_platingRisk(temp_c, current)`** — la brique manquait : le
+  critère « charge sous 0 °C » n'existait que côté LiFePO4, on ne pouvait pas
+  l'aiguiller pour la famille Li-ion sans appeler une fonction au nom d'une
+  autre chimie.
+
+### Ajouté — aiguillage (`tech/TechRegistry.h`)
+
+- **`techThermalRunawayRisk(tech, temp_c)`** — LTO → sa loi, autre lithium →
+  `tech_LiIon_thermalRunawayRisk()`, **0 hors lithium**.
+- **`techPlatingRisk(tech, temp_c, current)`** — LTO → sa loi, LiFePO4 → la
+  sienne, autre lithium → `tech_LiIon_platingRisk()`, `false` hors lithium.
+  La brique LiFePO4 de la v2.8.0 cesse d'être orpheline.
+
+### Vérifié
+
+- Assertions de l'étape (26) : **TOUT OK** — bornes, seuils, échec fermé,
+  aiguillage des 6 technologies témoins.
+- Non-régression : sortie identique au bit près à la v2.3.0 (20 technos) —
+  `techThermalRunawayRisk(TECH_LION, …)` redonne exactement l'ancienne rampe.
+- `pio run` (ESP8266) : SUCCESS.
+
 ## [2.11.0] - 2026-12-26 — étape Supercondensateur : énergie, SOH par ESR, EOL
 
 ### Ajouté — supercondensateur (`tech/Supercap.h`)

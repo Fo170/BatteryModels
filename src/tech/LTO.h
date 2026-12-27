@@ -92,3 +92,44 @@ inline float tech_LTO_seiRate(float temp_c, float soc_pct) {
     float s = constrain(soc_pct, 0.0f, 100.0f) / 100.0f;
     return f_T * (0.5f + s);
 }
+
+// ============================================================
+// ÉTAPE LTO — SÉCURITÉ THERMIQUE ET CHARGE À FROID — v2.12.0
+// ============================================================
+// Le LTO (Li4Ti5O12) est le lithium « sûr » : son anode spinelle travaille à
+// ~1,55 V vs Li⁺/Li, très loin du dépôt de lithium métallique. Deux
+// conséquences que la famille Li-ion ne peut pas porter :
+//   1. pas d'emballement thermique avant ~120 °C (Li-ion : 45–80 °C) ;
+//   2. la charge reste possible jusqu'à −30 °C (Li-ion / LiFePO4 : 0 °C).
+// Les valeurs restent des ORDRES DE GRANDEUR de la littérature : elles
+// ORDONNENT (LTO plus sûr, chargeable plus froid), elles ne prédisent pas.
+// ============================================================
+
+/**
+ * @brief Risque d'emballement thermique [0 ; 1] du LTO.
+ *
+ * **0 jusqu'à 120 °C**, puis montée linéaire jusqu'à 1 à **200 °C**.
+ * Un Li-ion est déjà à 1,00 dès 80 °C (`tech_LiIon_thermalRunawayRisk`) : le
+ * LTO ne doit pas hériter de cette rampe, ce n'est pas la même chimie.
+ */
+inline float tech_LTO_thermalRunawayRisk(float temp_c) {
+    if (!isfinite(temp_c)) return 1.0f;      // échec fermé
+    if (temp_c <= 120.0f) return 0.0f;
+    if (temp_c >= 200.0f) return 1.0f;
+    return (temp_c - 120.0f) / (200.0f - 120.0f);
+}
+
+/**
+ * @brief Risque de dépôt de lithium (plating) en charge — LTO.
+ *
+ * Même critère que le LiFePO4 (charge à température négative) mais le seuil
+ * est **−30 °C** : l'anode du LTO ne descend jamais au potentiel du lithium
+ * métallique, la charge à froid ne plaque pas.
+ *
+ * @param temp_c  Température (°C)
+ * @param current Courant (A), > 0 en charge
+ * @return true si la charge est dangereuse à cette température.
+ */
+inline bool tech_LTO_platingRisk(float temp_c, float current) {
+    return (current > 0.0f) && (temp_c < -30.0f);
+}

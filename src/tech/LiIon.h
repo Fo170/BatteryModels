@@ -260,6 +260,24 @@ inline float tech_LiIon_thermalRunawayRisk(float temp_c) {
 }
 
 /**
+ * @brief Risque de dépôt de lithium (plating) en charge — famille Li-ion.
+ *
+ * Un lithium-ion chargé sous 0 °C dépose du lithium métallique sur l'anode :
+ * le lithium ne s'insère plus, il se plaque — perte irréversible ET risque de
+ * court-circuit. Critère retenu : CHARGE (I > 0) à température négative.
+ *
+ * ⚠️ Même critère que `tech_LiFePO4_platingRisk()` ; le **LTO** y échappe
+ *    (`tech_LTO_platingRisk()` : seuil −30 °C).
+ *
+ * @param temp_c  Température (°C)
+ * @param current Courant (A), > 0 en charge
+ * @return true si la charge est dangereuse à cette température.
+ */
+inline bool tech_LiIon_platingRisk(float temp_c, float current) {
+    return (current > 0.0f) && (temp_c < 0.0f);
+}
+
+/**
  * @brief Phase de charge d'un lithium-ion (charge CC-CV).
  *
  * @param V_cell        Tension par cellule (V)
