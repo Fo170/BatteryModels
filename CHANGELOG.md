@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here.
 
+## [2.17.0] - 2026-12-27 — OCV universel Shepherd/Tremblay
+
+### Ajouté
+
+- `setOcvShepherd(e0, k, a, b)` : remplace l'OCV par le modèle universel de
+  Shepherd/Tremblay — `E_OCV(s) = E0 − K/s + A·exp(−B·C_nom·(1−s))`.
+- `clearOcvShepherd()`, `hasOcvShepherd()`, `getOcvShepherd()`.
+
+Valable pour **toutes** les technologies (contrairement au cubique, réservé aux
+technos à polynôme) : 4 paramètres lus sur la courbe constructeur. **Prioritaire**
+sur le cubique. Inverse par bissection (l'OCV est monotone croissant en s).
+
+### Non-régression
+
+Désactivé par défaut (`_shepSet = false`) : aucune modification de la sortie des
+20 technologies tant que `setOcvShepherd()` n'est pas appelé.
+
 ## [2.16.0] - 2026-12-27 — modèle PNGV (capacité de bulk)
 
 ### Ajouté

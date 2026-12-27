@@ -83,6 +83,17 @@ private:
     mutable bool  _ocvPolySet = false;
     mutable float _ocvA0 = 0.0f, _ocvA1 = 0.0f, _ocvA2 = 0.0f, _ocvA3 = 0.0f;
 
+    // ===== v2.17.0 : override OCV UNIVERSEL Shepherd/Tremblay =====
+    // E_OCV(s) = E0 − K/s + A·exp(−B·C_nom·(1−s))  (s ∈ [0,1]).
+    // Contrairement au cubique (poly seulement), Shepherd s'applique à TOUTES
+    // les technologies : c'est LE modèle universel du doc (4 paramètres lus sur
+    // la courbe constructeur). E0, K, A en V ; B en Ah⁻¹ ; C_nom = capacité.
+    mutable bool  _shepSet = false;
+    mutable float _shepE0 = 0.0f;
+    mutable float _shepK  = 0.0f;   // V — chute en fin de décharge (1/s)
+    mutable float _shepA  = 0.0f;   // V — zone exponentielle en début de décharge
+    mutable float _shepB  = 0.0f;   // Ah⁻¹ — constante inverse de la zone exponentielle
+
     // ===== NOUVEAU v1.6.2: hystérésis charge/décharge (one-state, Plett) =====
     // h ∈ [−h_max, +h_max] (V/cell). h converge vers +h_max en charge et −h_max
     // en décharge, avec la constante de temps 1/gamma (s). h_max = 0 → désactivé.
@@ -315,6 +326,32 @@ private:
         return constrain(0.5f * (lo + hi) * 100.0f, 0.0f, 100.0f);
     }
 
+    // --- Override Shepherd/Tremblay (v2.17.0) : E_OCV(s) = E0 − K/s + A·e^(−B·C·(1−s)) ---
+    float ocv_from_soc_shepherd(float soc) const {
+        float s = constrain(soc / 100.0f, 0.001f, 1.0f);   // s > 0 : évite K/0
+        return _shepE0 - _shepK / s
+             + _shepA * expf(-_shepB * C_nominal * (1.0f - s));
+    }
+
+    // Inverse V_cell → SoC% par bissection. E_OCV(s) est monotone CROISSANTE en s
+    // (dE/ds = K/s² + A·B·C·e^(−B·C·(1−s)) > 0). Retourne 0/100 hors bornes.
+    float soc_from_ocv_shepherd(float V_cell) const {
+        const float s_min = 0.001f;
+        const float f_lo = _shepE0 - _shepK / s_min
+                         + _shepA * expf(-_shepB * C_nominal * (1.0f - s_min)) - V_cell;
+        const float f_hi = _shepE0 - _shepK + _shepA - V_cell;   // s = 1
+        if (f_lo >= 0.0f) return 0.0f;
+        if (f_hi <= 0.0f) return 100.0f;
+        float lo = s_min, hi = 1.0f;
+        for (int i = 0; i < 24; i++) {
+            float mid = 0.5f * (lo + hi);
+            float f = _shepE0 - _shepK / mid
+                    + _shepA * expf(-_shepB * C_nominal * (1.0f - mid)) - V_cell;
+            if (f < 0.0f) lo = mid; else hi = mid;
+        }
+        return constrain(0.5f * (lo + hi) * 100.0f, 0.0f, 100.0f);
+    }
+
     // Detection automatique par analyse de la pente OCV
     /**
      * @brief Devine la technologie à partir de la tension (et du courant).
@@ -365,6 +402,8 @@ public:
         // Normalize to 25°C reference (all tables are at 25°C)
         V_cell = removeThermalCorrectionOCV(V_cell, temperature);
 
+        // v2.17.0 : Shepherd/Tremblay PRIORITAIRE (universel, toutes technos).
+        if (_shepSet) return soc_from_ocv_shepherd(V_cell);
         // v1.6.2 : l'override cubique ne s'applique QU'aux technologies à
         // polynôme (une table OCV ne se remplace pas par un polynôme).
         if (_ocvPolySet && techUsesPoly(tech)) return soc_from_ocv_cubic(V_cell);
@@ -378,8 +417,11 @@ public:
         soc = constrain(soc, 0.0f, 100.0f);
         float V_cell;
 
-        // v1.6.2 : override cubique prioritaire, technologies à POLYNÔME seulement.
-        if (_ocvPolySet && techUsesPoly(tech))
+        // v2.17.0 : Shepherd/Tremblay prioritaire (universel, toutes technos).
+        if (_shepSet)
+            V_cell = ocv_from_soc_shepherd(soc);
+        else if (_ocvPolySet && techUsesPoly(tech))
+            // v1.6.2 : override cubique prioritaire, technologies à POLYNÔME seulement.
             V_cell = ocv_from_soc_cubic(soc);
         else
             // v2.4.0 : comportement de la technologie dans tech/<Famille>.h
@@ -862,6 +904,30 @@ public:
     bool hasOcvPolynomial() const { return _ocvPolySet; }
     void getOcvPolynomial(float& a0, float& a1, float& a2, float& a3) const {
         a0 = _ocvA0; a1 = _ocvA1; a2 = _ocvA2; a3 = _ocvA3;
+    }
+
+    // --- Override OCV UNIVERSEL Shepherd/Tremblay (v2.17.0) ---
+    /**
+     * @brief Remplace l'OCV par le modèle de Shepherd/Tremblay (universel) :
+     *        E_OCV(s) = E0 − K/s + A·exp(−B·C_nom·(1−s)).
+     *
+     * Valable pour TOUTES les technologies (contrairement au cubique, réservé
+     * aux technos à polynôme) : c'est le modèle universel du doc, à partir de la
+     * courbe constructeur (4 paramètres). PRIORITAIRE sur le cubique.
+     *
+     * @param e0 Tension de référence (V)
+     * @param k  Constante de polarisation (V) — chute en fin de décharge
+     * @param a  Amplitude exponentielle (V) — surtension en début de décharge
+     * @param b  Constante inverse (Ah⁻¹) — décroissance de la zone exponentielle
+     */
+    void setOcvShepherd(float e0, float k, float a, float b) {
+        _shepE0 = e0; _shepK = k; _shepA = a; _shepB = b;
+        _shepSet = true;
+    }
+    void clearOcvShepherd() { _shepSet = false; }
+    bool hasOcvShepherd() const { return _shepSet; }
+    void getOcvShepherd(float& e0, float& k, float& a, float& b) const {
+        e0 = _shepE0; k = _shepK; a = _shepA; b = _shepB;
     }
 
     // --- Hystérésis charge/décharge (one-state) — v1.6.2 ---
