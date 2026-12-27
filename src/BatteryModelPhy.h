@@ -105,6 +105,16 @@ private:
     mutable float _hystDisGamma = 0.0f;   // 1/s
     mutable bool  _hystTwoState = false;
 
+    // ===== v2.15.0 : nœud thermique interne (prédit T, ne la mesure plus) =====
+    // C_th · dT/dt = I²·R_tot − (T − T_amb)/R_th  (chauffage Joule − perte ambiance)
+    // _cTh/_rTh = 0 → désactivé : la température interne suit la température
+    // mesurée (`_tAmbient`). Permet de prédire un échauffement cœur (capteur
+    // externe) ou un emballement sous fort courant.
+    mutable float _tInternal = 25.0f;   // °C — température interne prédite
+    mutable float _tAmbient  = 25.0f;   // °C — température ambiante (mesurée)
+    mutable float _cTh       = 0.0f;    // J/K — capacité thermique
+    mutable float _rTh       = 0.0f;    // K/W — résistance thermique vers l'ambiance
+
     // ===== NOUVEAU v1.6.4: 2ᵉ branche RC (diffusion lente) + gassing =====
     // 2ᵉ RC : R2 (mΩ/cell) et τ2 (s). 0 = branche désactivée (1 RC seule).
     mutable float _r2mOhm   = 0.0f;
@@ -876,6 +886,47 @@ public:
     }
     /** @return Le modèle 2 états est-il actif ? */
     bool isHysteresis2State() const { return _hystTwoState; }
+
+    // --- Nœud thermique interne — v2.15.0 ---
+    /**
+     * @brief Active le nœud thermique interne (prédit T_bat).
+     * @param c_th_jPerK Capacité thermique (J/K) — 0 = désactivé
+     * @param r_th_kPerW Résistance thermique vers l'ambiance (K/W)
+     */
+    void setThermalNode(float c_th_jPerK, float r_th_kPerW) {
+        _cTh = (isfinite(c_th_jPerK) && c_th_jPerK > 0.0f) ? c_th_jPerK : 0.0f;
+        _rTh = (isfinite(r_th_kPerW) && r_th_kPerW > 0.0f) ? r_th_kPerW : 0.0f;
+    }
+    /** @brief Température ambiante (mesurée) — l'entrée du nœud thermique. */
+    void setAmbientTemperature(float t_amb_c) {
+        if (isfinite(t_amb_c)) _tAmbient = t_amb_c;
+    }
+    void clearThermalNode() { _cTh = 0.0f; _rTh = 0.0f; _tInternal = _tAmbient; }
+
+    /**
+     * @brief Un pas du nœud thermique : C_th·dT/dt = I²·R_tot − (T−T_amb)/R_th.
+     * @param current_A Courant batterie (A)
+     * @param dt_s      Intervalle (s)
+     *
+     * Nœud désactivé ⇒ `_tInternal` suit `_tAmbient` (T interne = T mesurée).
+     */
+    void updateThermal(float current_A, float dt_s) {
+        if (!(_cTh > 0.0f) || !(_rTh > 0.0f) || dt_s <= 0.0f) {
+            _tInternal = _tAmbient;
+            return;
+        }
+        if (!isfinite(current_A)) return;
+        float rTot = getInternalResistance() / 1000.0f * (float)n_cells;  // Ω batterie
+        if (rTot < 0.0f) rTot = 0.0f;
+        const float pJoule = current_A * current_A * rTot;             // W
+        const float pLoss  = (_tInternal - _tAmbient) / _rTh;          // W (>0 si plus chaud)
+        _tInternal += (dt_s / _cTh) * (pJoule - pLoss);
+        _tInternal = constrain(_tInternal, -40.0f, 200.0f);
+    }
+    /** @return Température interne (prédite si nœud actif, sinon mesurée). */
+    float getInternalTemperature() const { return _tInternal; }
+    /** @return Le nœud thermique est-il actif ? */
+    bool isThermalNodeOn() const { return _cTh > 0.0f && _rTh > 0.0f; }
 
     // --- 2ᵉ branche RC (diffusion lente) — v1.6.4 ---
     // R2 en mΩ/cellule, tau2 en secondes. 0 = désactivée (1 RC seule).

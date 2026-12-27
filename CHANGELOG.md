@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here.
 
+## [2.15.0] - 2026-12-27 — nœud thermique interne
+
+### Ajouté
+
+- `BatteryModel::setThermalNode(c_th_jPerK, r_th_kPerW)` : nœud thermique qui
+  **prédit** la température interne (`C_th·dT/dt = I²·R_tot − (T−T_amb)/R_th`).
+- `setAmbientTemperature()`, `updateThermal(current, dt_s)`,
+  `getInternalTemperature()`, `isThermalNodeOn()`, `clearThermalNode()`.
+
+### Non-régression
+
+Désactivé par défaut (`_cTh = _rTh = 0`) : tant que `setThermalNode()` n'est pas
+appelé, `getInternalTemperature()` suit la température mesurée — aucun impact
+sur la sortie des 20 technologies.
+
 ## [2.14.0] - 2026-12-27 — hystérésis deux états (Plett)
 
 ### Ajouté
