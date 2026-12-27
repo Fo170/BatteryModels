@@ -4,7 +4,7 @@
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-Compatible-orange)](https://platformio.org/)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![GitHub release](https://img.shields.io/github/v/release/Fo170/BatteryModels)](https://github.com/Fo170/BatteryModels/releases)
-[![Version](https://img.shields.io/badge/Version-1.6.10-brightgreen.svg)](https://github.com/Fo170/BatteryModels/releases)
+[![Version](https://img.shields.io/badge/Version-2.17.2-brightgreen.svg)](https://github.com/Fo170/BatteryModels/releases)
 
 Bibliothèque complète de modèles paramétriques pour batteries, incluant tables OCV (Open Circuit Voltage), modèle Thévenin dynamique, et **modèles thermiques avancés (Arrhenius exponentiel)** pour 20 technologies différentes. **Header-only**, **PROGMEM-ready** pour AVR, et **cross-platform** (ESP32, ARM, etc.).
 
