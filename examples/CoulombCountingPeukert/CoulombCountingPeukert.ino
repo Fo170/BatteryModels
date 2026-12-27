@@ -3,6 +3,12 @@
 // Démonstration du Coulomb counting avec correction Peukert
 // La loi de Peukert : capacité réduite à fort courant
 // Cet exemple montre la différence entre décharge lente et rapide
+//
+// ⚠️ NOTE (v2.4.0+) : le comptage coulomb a été SORTI de BatteryModels vers la
+//    librairie dédiée `CoulombsAh` (classe `Ah_GD`, intégration exacte int64).
+//    Les méthodes `updateCoulombCount()`/`getCoulombSoc()` restent ici pour la
+//    compatibilité, mais un projet réel doit utiliser `Ah_GD::addCoulombs()`
+//    (ou la façade `Battery`, qui câble les deux).
 
 BatteryModel battery(TECH_LIFEPO4, 4, 100.0f, 5.0f);
 
