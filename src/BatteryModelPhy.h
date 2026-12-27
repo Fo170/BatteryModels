@@ -115,6 +115,19 @@ private:
     mutable float _cTh       = 0.0f;    // J/K — capacité thermique
     mutable float _rTh       = 0.0f;    // K/W — résistance thermique vers l'ambiance
 
+    // ===== v2.16.0 : modèle PNGV (capacité de bulk en série) =====
+    // V_cb (V/cell) représente le SoC en continu : dV_cb/dt = −I/C_b.
+    //   V_cb = 0 à 100 % de SoC, ΔV_ocv à 0 % (convention « distance au plein »).
+    // C_b = C_nom·3600 / ΔV_ocv. Le SoC PNGV est lisse (intégration, pas de
+    // bissection). `_pngvVterm` est la TENSION TERMINALE prédite par le PNGV
+    // COMPLET (OCV_max − V_cb − R0·I − ΣRC − h − gazage), calculée en PARALLÈLE
+    // pour comparaison — elle n'interfère jamais avec la voie OCV-table.
+    mutable float _pngvCb    = 0.0f;    // F — capacité de bulk (0 = désactivé)
+    mutable float _pngvVcb   = 0.0f;    // V/cell — tension bulk (0 = plein)
+    mutable float _pngvVspan = 0.0f;    // V/cell — ΔV_ocv = OCV(100%) − OCV(0%)
+    mutable float _pngvVterm = NAN;     // V/cell — tension terminale PNGV (comparaison)
+    mutable bool  _pngvOn    = false;
+
     // ===== NOUVEAU v1.6.4: 2ᵉ branche RC (diffusion lente) + gassing =====
     // 2ᵉ RC : R2 (mΩ/cell) et τ2 (s). 0 = branche désactivée (1 RC seule).
     mutable float _r2mOhm   = 0.0f;
@@ -606,6 +619,18 @@ public:
         float V_corrected = V_cell - (V_drop_ohm + V_pol_state + _v2State)
                             - h_eff - _gasState;
 
+        // v2.16.0 — PNGV en PARALLÈLE (comparaison, jamais dans la voie OCV-table) :
+        // intègre V_cb (dV_cb/dt = −I/C_b) puis prédit la tension terminale COMPLÈTE.
+        if (_pngvOn && dt_s > 0.0f) {
+            _pngvVcb -= (current / _pngvCb) * dt_s;
+            _pngvVcb = constrain(_pngvVcb, 0.0f, _pngvVspan);
+            const float ocvMax = socToOcv(100.0f, temperature);
+            _pngvVterm = ocvMax - _pngvVcb - V_drop_ohm
+                       - V_pol_state - _v2State - h_eff - _gasState;
+        } else {
+            _pngvVterm = NAN;
+        }
+
         // ⚠️ v1.6.11 (D3) — LA CORRECTION THERMIQUE EST RETIRÉE ICI.
         // `correctVoltageToOCV()` renvoie désormais l'OCV **À LA TEMPÉRATURE DE
         // MESURE**, ce qui est sa sémantique naturelle : on a retiré des chutes
@@ -927,6 +952,53 @@ public:
     float getInternalTemperature() const { return _tInternal; }
     /** @return Le nœud thermique est-il actif ? */
     bool isThermalNodeOn() const { return _cTh > 0.0f && _rTh > 0.0f; }
+
+    // --- Modèle PNGV (capacité de bulk) — v2.16.0 ---
+    /**
+     * @brief Active le modèle PNGV, auto-calé : C_b = C_nom·3600 / ΔV_ocv.
+     *
+     * ΔV_ocv = OCV(100%) − OCV(0%) de la technologie (à 25 °C). La capacité de
+     * bulk intègre le courant pour produire un SoC **lisse** (`pngvSoC()`).
+     */
+    void setPngvModel() {
+        const float v100 = socToOcv(100.0f, 25.0f);
+        const float v0   = socToOcv(0.0f, 25.0f);
+        _pngvVspan = v100 - v0;
+        if (!(_pngvVspan > 0.0f)) { _pngvOn = false; _pngvCb = 0.0f; return; }
+        const float cNom = getNominalCapacity();
+        _pngvCb = cNom * 3600.0f / _pngvVspan;
+        _pngvOn = (_pngvCb > 0.0f);
+    }
+    /** @brief Surcharge la capacité de bulk (F) au lieu de l'auto-calibrage. */
+    void setPngvCapacitance(float c_b_f) {
+        _pngvCb = (isfinite(c_b_f) && c_b_f > 0.0f) ? c_b_f : 0.0f;
+        if (!(_pngvVspan > 0.0f))
+            _pngvVspan = socToOcv(100.0f, 25.0f) - socToOcv(0.0f, 25.0f);
+        _pngvOn = (_pngvCb > 0.0f);
+    }
+    /** @brief Aligne V_cb sur un SoC connu (initialisation / recalage). */
+    void setPngvSoC(float soc_pct) {
+        const float s = constrain(soc_pct, 0.0f, 100.0f);
+        _pngvVcb = (100.0f - s) / 100.0f * _pngvVspan;
+    }
+    void clearPngvModel() { _pngvCb = 0.0f; _pngvVcb = 0.0f; _pngvVspan = 0.0f; _pngvVterm = NAN; _pngvOn = false; }
+    /** @return SoC PNGV (%) — lisse et monotone ; **−1** si désactivé. */
+    float pngvSoC() const {
+        if (!_pngvOn || !(_pngvVspan > 0.0f)) return -1.0f;
+        return (1.0f - _pngvVcb / _pngvVspan) * 100.0f;
+    }
+    /** @return Tension de bulk V_cb (V/cell) ; **NAN** si désactivé. */
+    float pngvBulkVoltage() const { return _pngvOn ? _pngvVcb : NAN; }
+    /**
+     * @return Tension TERMINALE prédite par le PNGV COMPLET (V/cell) :
+     *         OCV(100%) − V_cb − R0·I − ΣRC − h − gazage ; **NAN** si désactivé.
+     *
+     * Calculée en PARALLÈLE (comparaison) — n'interfère jamais avec la voie
+     * OCV-table de `correctVoltageToOCV()`.
+     */
+    float pngvVoltage() const { return _pngvOn ? _pngvVterm : NAN; }
+    /** @return Le modèle PNGV est-il actif ? */
+    bool isPngvOn() const { return _pngvOn; }
 
     // --- 2ᵉ branche RC (diffusion lente) — v1.6.4 ---
     // R2 en mΩ/cellule, tau2 en secondes. 0 = désactivée (1 RC seule).

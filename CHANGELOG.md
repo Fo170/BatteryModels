@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here.
 
+## [2.16.0] - 2026-12-27 — modèle PNGV (capacité de bulk)
+
+### Ajouté
+
+- `setPngvModel()` / `setPngvCapacitance(c_b_f)` : capacité de bulk
+  `C_b = C_nom·3600/ΔV_ocv` qui intègre le courant (`dV_cb/dt = −I/C_b`) en un
+  **SoC lisse** (`pngvSoC()`), sans bissection.
+- `setPngvSoC(soc_pct)` : aligne `V_cb` sur un SoC connu (initialisation).
+- `pngvVoltage()` : tension **terminale** prédite par le PNGV **complet**
+  (`OCV(100%) − V_cb − R0·I − ΣRC − h − gazage`), calculée en **parallèle** pour
+  comparaison — elle n'interfère jamais avec la voie OCV-table.
+- `pngvBulkVoltage()`, `isPngvOn()`, `clearPngvModel()`.
+
+### Non-régression
+
+Désactivé par défaut (`_pngvOn = false`) : aucune modification de la sortie des
+20 technologies tant que `setPngvModel()` n'est pas appelé.
+
 ## [2.15.0] - 2026-12-27 — nœud thermique interne
 
 ### Ajouté
