@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here.
 
+## [2.17.2] - 2026-12-27 — réentrance + doc η
+
+### Corrigé
+
+- `getTechnologyName()` : le buffer `static char buf[40]` était **partagé entre
+  toutes les instances** (non réentrant, pointeur invalidé par l'appel suivant).
+  Remplacé par un buffer **par instance** (`mutable char _nameBuf[40]`).
+- `_variableEfficiency` → **`_constantEfficiency`** : le nom et le commentaire
+  « rendement VARIABLE selon le courant » décrivaient l'ancien comportement
+  (avant v1.6.10). η est **constant** par direction depuis v1.6.10 ; doc alignée.
+
+### Non-régression
+
+Aucune formule modifiée ; comportement identique (seule la réentrance du nom
+de technologie change, +40 o/instance).
+
 ## [2.17.1] - 2026-12-27 — robustesse (garde anti NaN/Inf, div. par zéro, validation Shepherd)
 
 ### Corrigé

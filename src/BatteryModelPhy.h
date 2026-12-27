@@ -58,6 +58,8 @@ private:
     // Buffer pour lecture PROGMEM
     mutable TechParams _paramsCache;
     mutable bool _paramsCached = false;
+    // Buffer d'affichage du nom de technologie (par instance : réentrant)
+    mutable char _nameBuf[40];
 
     // ===== NOUVEAU v1.4.0: overrides runtime (sentinelle NAN = "non surchargé") =====
     mutable DetectionConfig _detectOverride = overrideDetectionNone();
@@ -276,7 +278,7 @@ private:
     //      n'applique aucune correction dans le régime de faible courant.
     // La loi de Peukert reste disponible là où elle est juste :
     // getEffectiveCapacity(I) / updateCoulombCount().
-    float _variableEfficiency(float base, float current) const {
+    float _constantEfficiency(float base, float current) const {
         (void)current;   // η ne dépend pas du courant (signature conservée)
         return base;
     }
@@ -1132,13 +1134,13 @@ public:
     float getPeukertExponent() const {
         return isnan(_peukertNOverride) ? getParams().k_peukert : _peukertNOverride;
     }
-    // Rendement VARIABLE selon le courant (AC-7.3) : η(I) = η_base·(I_ref/|I|)^(n−1),
-    // borné [0.5, 1]. À fort courant, une part de l'énergie est perdue (chaleur/gaz).
+    // η est CONSTANT par direction (v1.6.10 : découplé de Peukert). Le paramètre
+    // `current` est conservé pour la compatibilité de signature, mais ignoré.
     float getChargeEfficiency(float current, float eta_base = 0.90f) const {
-        return _variableEfficiency(eta_base, current);
+        return _constantEfficiency(eta_base, current);
     }
     float getDischargeEfficiency(float current, float eta_base = 1.00f) const {
-        return _variableEfficiency(eta_base, current);
+        return _constantEfficiency(eta_base, current);
     }
     void setFloatCurrentMax(float min_A, float factor) {
         _detectOverride.float_current_min_A = min_A;
@@ -1222,11 +1224,10 @@ public:
     BatteryTech getTechnology() const { return tech; }
 
     const char* getTechnologyName() const {
-        static char buf[40];
         uint8_t idx = min((uint8_t)tech, (uint8_t)(TECH_COUNT - 1));
-        BATT_STRCPY_P(buf, &TECH_NAMES[idx]);
-        buf[39] = '\0';
-        return buf;
+        BATT_STRCPY_P(_nameBuf, &TECH_NAMES[idx]);
+        _nameBuf[39] = '\0';
+        return _nameBuf;
     }
 
     bool isAutoDetect() const { return auto_detect; }
