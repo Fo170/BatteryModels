@@ -92,6 +92,19 @@ private:
     mutable float _hystMax   = 0.0f;   // V/cell
     mutable float _hystGamma = 0.0f;   // 1/s (0 = gelé)
 
+    // ===== v2.14.0 : hystérésis DEUX ÉTATS (Plett), charge/décharge séparées ===
+    // h = h_ch + h_dis, avec h_ch ∈ [0, +M_ch] et h_dis ∈ [−M_dis, 0]. En charge
+    // h_ch relaxe vers +M_ch (τ = 1/γ_ch) et h_dis vers 0 ; en décharge l'inverse.
+    // Sépare les branches charge/décharge ASYMÉTRIQUES (plomb). OPT-IN : tant que
+    // `_hystTwoState` est false, le modèle 1 état reste inchangé (non-régression).
+    mutable float _hystChState  = 0.0f;   // V/cell ≥ 0
+    mutable float _hystDisState = 0.0f;   // V/cell ≤ 0
+    mutable float _hystChMax    = 0.0f;   // V/cell
+    mutable float _hystDisMax   = 0.0f;   // V/cell
+    mutable float _hystChGamma  = 0.0f;   // 1/s
+    mutable float _hystDisGamma = 0.0f;   // 1/s
+    mutable bool  _hystTwoState = false;
+
     // ===== NOUVEAU v1.6.4: 2ᵉ branche RC (diffusion lente) + gassing =====
     // 2ᵉ RC : R2 (mΩ/cell) et τ2 (s). 0 = branche désactivée (1 RC seule).
     mutable float _r2mOhm   = 0.0f;
@@ -501,10 +514,25 @@ public:
             V_pol_state = 0.0f;
         }
 
-        // Hystérésis (one-state, v1.6.2) : h → +h_max en charge, −h_max en décharge,
-        // constante de temps 1/gamma. On RETRANCHE h pour ramener V_terminal à l'OCV
+        // Hystérésis (1 état, v1.6.2) : h → +h_max en charge, −h_max en décharge.
+        // v2.14.0 — mode 2 états (Plett) OPT-IN : charge et décharge séparées
+        // (h = h_ch + h_dis). On RETRANCHE h pour ramener V_terminal à l'OCV
         // « sans hystérésis » → la lecture SoC ne dépend plus du sens du courant.
-        if (_hystMax > 0.0f && dt_s > 0.0f && _hystGamma > 0.0f) {
+        if (_hystTwoState && dt_s > 0.0f) {
+            float aC = 1.0f - expf(-dt_s * _hystChGamma);
+            float aD = 1.0f - expf(-dt_s * _hystDisGamma);
+            aC = constrain(aC, 0.0f, 1.0f);
+            aD = constrain(aD, 0.0f, 1.0f);
+            if (current > 0.0f) {
+                _hystChState  += aC * (_hystChMax - _hystChState);
+                _hystDisState += aD * (0.0f - _hystDisState);
+            } else if (current < 0.0f) {
+                _hystDisState += aD * (-_hystDisMax - _hystDisState);
+                _hystChState  += aC * (0.0f - _hystChState);
+            }
+            _hystChState  = constrain(_hystChState, 0.0f, _hystChMax);
+            _hystDisState = constrain(_hystDisState, -_hystDisMax, 0.0f);
+        } else if (_hystMax > 0.0f && dt_s > 0.0f && _hystGamma > 0.0f) {
             float target = (current > 0.0f) ? _hystMax
                          : (current < 0.0f ? -_hystMax : _hystState);
             float alpha_h = 1.0f - expf(-dt_s * _hystGamma);
@@ -564,8 +592,9 @@ public:
         }
 
         float V_drop_ohm = R_int * current;
+        const float h_eff = _hystTwoState ? (_hystChState + _hystDisState) : _hystState;
         float V_corrected = V_cell - (V_drop_ohm + V_pol_state + _v2State)
-                            - _hystState - _gasState;
+                            - h_eff - _gasState;
 
         // ⚠️ v1.6.11 (D3) — LA CORRECTION THERMIQUE EST RETIRÉE ICI.
         // `correctVoltageToOCV()` renvoie désormais l'OCV **À LA TEMPÉRATURE DE
@@ -807,10 +836,46 @@ public:
         _hystMax   = fabsf(h_max_per_cell);
         _hystGamma = (gamma_per_s > 0.0f) ? gamma_per_s : 0.0f;
         _hystState = constrain(_hystState, -_hystMax, _hystMax);
+        _hystTwoState = false;   // 1 état redevient le mode actif
     }
-    void clearHysteresis() { _hystMax = 0.0f; _hystState = 0.0f; _hystGamma = 0.0f; }
-    float getHysteresis() const { return _hystState; }      // V/cell
-    float getHysteresisMax() const { return _hystMax; }
+
+    /**
+     * @brief Hystérésis DEUX ÉTATS (Plett) — branches charge/décharge séparées
+     *        (v2.14.0). h = h_ch + h_dis, asymétriques (plomb).
+     * @param h_ch_max_per_cell   amplitude de la branche charge (V/cell, ≥ 0)
+     * @param h_dis_max_per_cell  amplitude de la branche décharge (V/cell, ≥ 0)
+     * @param gamma_ch_per_s      constante de vitesse charge (1/s)
+     * @param gamma_dis_per_s     constante de vitesse décharge (1/s)
+     *
+     * Remplace le mode 1 état : `setHysteresis()` le rétablit.
+     */
+    void setHysteresis2State(float h_ch_max_per_cell, float h_dis_max_per_cell,
+                             float gamma_ch_per_s, float gamma_dis_per_s) {
+        _hystChMax    = fabsf(h_ch_max_per_cell);
+        _hystDisMax   = fabsf(h_dis_max_per_cell);
+        _hystChGamma  = (gamma_ch_per_s  > 0.0f) ? gamma_ch_per_s  : 0.0f;
+        _hystDisGamma = (gamma_dis_per_s > 0.0f) ? gamma_dis_per_s : 0.0f;
+        _hystChState  = constrain(_hystChState,  0.0f, _hystChMax);
+        _hystDisState = constrain(_hystDisState, -_hystDisMax, 0.0f);
+        _hystTwoState = true;
+    }
+
+    void clearHysteresis() {
+        _hystMax = 0.0f; _hystState = 0.0f; _hystGamma = 0.0f;
+        _hystChState = 0.0f; _hystDisState = 0.0f;
+        _hystChMax = 0.0f; _hystDisMax = 0.0f;
+        _hystChGamma = 0.0f; _hystDisGamma = 0.0f;
+        _hystTwoState = false;
+    }
+    /** @return hystérésis active (V/cell) — somme des deux branches en 2 états. */
+    float getHysteresis() const {
+        return _hystTwoState ? (_hystChState + _hystDisState) : _hystState;
+    }
+    float getHysteresisMax() const {
+        return _hystTwoState ? (_hystChMax + _hystDisMax) : _hystMax;
+    }
+    /** @return Le modèle 2 états est-il actif ? */
+    bool isHysteresis2State() const { return _hystTwoState; }
 
     // --- 2ᵉ branche RC (diffusion lente) — v1.6.4 ---
     // R2 en mΩ/cellule, tau2 en secondes. 0 = désactivée (1 RC seule).

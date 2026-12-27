@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented here.
 
+## [2.14.0] - 2026-12-27 — hystérésis deux états (Plett)
+
+### Ajouté
+
+- `BatteryModel::setHysteresis2State(h_ch_max, h_dis_max, gamma_ch, gamma_dis)` :
+  hystérésis à **deux états** — branches charge (`h_ch ≥ 0`) et décharge
+  (`h_dis ≤ 0`) séparées, asymétriques (plomb). `h = h_ch + h_dis`.
+- `isHysteresis2State()` ; `getHysteresis()` / `getHysteresisMax()` renvoient
+  la somme des deux branches quand le mode 2 états est actif.
+
+### Non-régression
+
+Le mode **1 état reste le défaut** : tant que `setHysteresis2State()` n'est pas
+appelé, le comportement est strictement identique à la v2.13.0 (la sortie des
+20 technologies est inchangée). `setHysteresis()` rétablit explicitement le
+mode 1 état.
+
 ## [2.13.0] - 2026-12-27 — incertitude d'ancre OCV : aiguillage + brique LiFePO4 inversée
 
 ### Le problème
