@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here.
 
+## [2.17.1] - 2026-12-27 — robustesse (garde anti NaN/Inf, div. par zéro, validation Shepherd)
+
+### Corrigé
+
+- `getResistanceAtTemp()` : `T_abs` non plafonné → division par zéro et `expf`
+  divergent à `T ≈ −273,15 °C` (capteur défaillant/non initialisé). `T_abs` est
+  désormais plafonné à **200 K**.
+- `setHysteresis()` / `setHysteresis2State()` : `fabsf(NaN)=NaN` sans garde
+  `isfinite` → l'état `_hystMax` contamine `V_corrected`. Garde `isfinite`
+  ajoutée (valeur non finie → 0).
+- `setOcvShepherd()` : acceptait `K<0` (inverse la monotonie ⇒ `soc_from_ocv_shepherd`
+  rend un SoC faux sans erreur), `B<0` (exponentielle divergente) et les NaN.
+  Désormais **refusé** (`_shepSet=false`) si `!isfinite` ou `k<0` ou `b<0`.
+- Constructeur : `auto_detect` basé sur `cap <= 0.0f` (au lieu de `== 0.0f`),
+  plus robuste aux valeurs négatives.
+
+### Non-régression
+
+Aucune formule modifiée ; comportement identique pour toutes les entrées valides.
+
 ## [2.17.0] - 2026-12-27 — OCV universel Shepherd/Tremblay
 
 ### Ajouté

@@ -371,7 +371,7 @@ public:
     BatteryModel(BatteryTech t = TECH_AGM, uint8_t cells = 6, 
                  float cap = 0.0f, float r_int = 0.0f)
         : tech(t), n_cells(max(cells, (uint8_t)1)), C_nominal(max(cap, 0.0f)), 
-          R_int_nominal(max(r_int, 0.0f)), auto_detect(cap == 0.0f) {}
+          R_int_nominal(max(r_int, 0.0f)), auto_detect(cap <= 0.0f) {}
 
     // Informations de base
     /** @brief Tension nominale du pack (V) = tension nominale/cellule × cellules. */
@@ -446,6 +446,7 @@ public:
             // Simplified: R(T) = R25 * exp(alpha * (T25 - T))
             // where alpha ≈ E_a / (R_gas * T25 * T)
             float T_abs = temperature + 273.15f;
+            if (T_abs < 200.0f) T_abs = 200.0f;   // garde v2.17.1 : évite div. par zéro / expf divergent
             float T25_abs = 298.15f;
             float R_gas = 8.314f;
             float alpha = tp.E_a_R / (R_gas * T25_abs * T_abs);
@@ -921,6 +922,14 @@ public:
      * @param b  Constante inverse (Ah⁻¹) — décroissance de la zone exponentielle
      */
     void setOcvShepherd(float e0, float k, float a, float b) {
+        // v2.17.1 : refus des valeurs invalides — K<0 inverse la monotonie
+        // (casse la bissection de soc_from_ocv_shepherd), B<0 fait diverger
+        // l'exponentielle, une valeur non finie contamine tout l'OCV.
+        if (!isfinite(e0) || !isfinite(k) || !isfinite(a) || !isfinite(b)
+            || k < 0.0f || b < 0.0f) {
+            _shepSet = false;
+            return;
+        }
         _shepE0 = e0; _shepK = k; _shepA = a; _shepB = b;
         _shepSet = true;
     }
@@ -934,8 +943,8 @@ public:
     // h_max en V/CELLULE ; gamma = 1/constante_de_temps en 1/s (0 = gelé).
     // Ex. plomb : h_max ≈ 0,2 V/cell, gamma ≈ 1/300 s⁻¹ (bascule en ~10 min).
     void setHysteresis(float h_max_per_cell, float gamma_per_s) {
-        _hystMax   = fabsf(h_max_per_cell);
-        _hystGamma = (gamma_per_s > 0.0f) ? gamma_per_s : 0.0f;
+        _hystMax   = isfinite(h_max_per_cell) ? fabsf(h_max_per_cell) : 0.0f;
+        _hystGamma = (isfinite(gamma_per_s) && gamma_per_s > 0.0f) ? gamma_per_s : 0.0f;
         _hystState = constrain(_hystState, -_hystMax, _hystMax);
         _hystTwoState = false;   // 1 état redevient le mode actif
     }
@@ -952,10 +961,10 @@ public:
      */
     void setHysteresis2State(float h_ch_max_per_cell, float h_dis_max_per_cell,
                              float gamma_ch_per_s, float gamma_dis_per_s) {
-        _hystChMax    = fabsf(h_ch_max_per_cell);
-        _hystDisMax   = fabsf(h_dis_max_per_cell);
-        _hystChGamma  = (gamma_ch_per_s  > 0.0f) ? gamma_ch_per_s  : 0.0f;
-        _hystDisGamma = (gamma_dis_per_s > 0.0f) ? gamma_dis_per_s : 0.0f;
+        _hystChMax    = isfinite(h_ch_max_per_cell)  ? fabsf(h_ch_max_per_cell)  : 0.0f;
+        _hystDisMax   = isfinite(h_dis_max_per_cell) ? fabsf(h_dis_max_per_cell) : 0.0f;
+        _hystChGamma  = (isfinite(gamma_ch_per_s)  && gamma_ch_per_s  > 0.0f) ? gamma_ch_per_s  : 0.0f;
+        _hystDisGamma = (isfinite(gamma_dis_per_s) && gamma_dis_per_s > 0.0f) ? gamma_dis_per_s : 0.0f;
         _hystChState  = constrain(_hystChState,  0.0f, _hystChMax);
         _hystDisState = constrain(_hystDisState, -_hystDisMax, 0.0f);
         _hystTwoState = true;
