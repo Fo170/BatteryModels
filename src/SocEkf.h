@@ -1,8 +1,9 @@
 // ============================================================
 // SocEkf.h — EKF d'état [SoC, V1, V2]
 // ============================================================
-// Extrait de BatteryModels.h v1.6.11 (cf. FORK.md) — code INCHANGÉ.
-// Dépend de BatteryModel (ocvToSoc) mais ne le modifie pas.
+// Historiquement extrait de BatteryModels.h v1.6.11, corrigé depuis
+// (v1.6.9 F7, v5.39 A1) — cf. CHANGELOG.md. Ne dépend de BatteryModel
+// (ocvToSoc/socToOcv) que pour la lecture, sans le modifier.
 // ============================================================
 
 #pragma once
@@ -50,7 +51,10 @@ public:
         _updates = 0;
     }
 
-    void setInitialSoC(float soc_pct) { _state[0] = constrain(soc_pct / 100.0f, 0.0f, 1.0f); _init = true; }
+    void setInitialSoC(float soc_pct) {
+        _state[0] = isfinite(soc_pct) ? constrain(soc_pct / 100.0f, 0.0f, 1.0f) : 0.5f;
+        _init = true;
+    }
     void setParams(float r0_ohm, float r1_ohm, float tau1_s, float r2_ohm, float tau2_s) {
         _R0 = (isfinite(r0_ohm) && r0_ohm > 0.0f) ? constrain(r0_ohm, 0.005f, 2.0f) : 0.01f;
         // ⚠️ Borne R1 : un R1 aberrant (AFFRLS non convergé → ~9 Ω) rend le modèle
@@ -159,7 +163,7 @@ public:
         // V1/V2 (seule la diagonale de P était contrôlée, pas leur amplitude).
         _state[1] = constrain(_state[1] + K[1] * innov, -5.0f, 5.0f);
         _state[2] = constrain(_state[2] + K[2] * innov, -5.0f, 5.0f);
-        if (!isfinite(_state[1]) || !isfinite(_state[2])) { reset(); return false; }
+        if (!isfinite(_state[0]) || !isfinite(_state[1]) || !isfinite(_state[2])) { reset(); return false; }
 
         // P = (I − K·H)·P
         for (int i = 0; i < 3; i++)

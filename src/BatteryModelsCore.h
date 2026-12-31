@@ -12,7 +12,7 @@
 #define BATTERY_MODELS_CORE_H
 
 // Version de la librairie (source UNIQUE — agrégée par src/liste_lib.h)
-#define __BATTERYMODELS_H_VERSION__ "2.17.2"
+#define __BATTERYMODELS_H_VERSION__ "2.17.3"
 
 /*
   BatteryModels v1.6.0 - Modèles paramétriques avancés pour batteries
@@ -323,9 +323,14 @@ inline float battReadTableFloat(const float (*tbl)[2], int row, int col) {
 
 /**
  * @brief Interpolation OCV → SoC% dans une table `[n][2]` (V/cell, SoC%).
- * @return 50.0f si la table est invalide (valeur neutre historique).
+ * @note La table DOIT être triée DÉCROISSANTE en tension (ligne 0 = V max =
+ *       100 %) ; une table croissante ne matche aucun segment.
+ * @return NAN si `V_cell` n'est pas fini (mesure invalide NON masquée) ;
+ *         50.0f si la table est invalide (valeur neutre historique) ;
+ *         le SoC% interpolé sinon.
  */
 inline float ocvTableInterp(const float (*tbl)[2], int n, float V_cell) {
+    if (!isfinite(V_cell)) return NAN;
     if (n <= 0 || tbl == nullptr) return 50.0f;
 
     float v0 = battReadTableFloat(tbl, 0, 0);

@@ -1,7 +1,7 @@
 # BatteryModels — Modèles paramétriques pour batteries
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Version](https://img.shields.io/badge/Version-2.17.2-brightgreen.svg)](https://github.com/Fo170/BatteryModels/releases)
+[![Version](https://img.shields.io/badge/Version-2.17.3-brightgreen.svg)](https://github.com/Fo170/BatteryModels/releases)
 
 Bibliothèque **header-only C++11** de modèles physiques pour **20 technologies** de batteries :
 tables OCV, modèle Thévenin 2-RC, thermique Arrhenius, hystérésis, gazage, Peukert, plus
@@ -80,14 +80,14 @@ Détail (formules exactes) : [`docs/technique/MODELES_PHYSIQUES.md`](docs/techni
 **PlatformIO** (forme git, tag exact — jamais `@^x.y.z`) :
 
 ```ini
-lib_deps = https://github.com/Fo170/BatteryModels.git@2.17.2
+lib_deps = https://github.com/Fo170/BatteryModels.git@2.17.3
 ```
 
 **Arduino IDE** : ZIP depuis les [releases](https://github.com/Fo170/BatteryModels/releases).
 
 ## Historique
 
-Le CHANGELOG complet (v1.0 → v2.17.2) est dans [`CHANGELOG.md`](CHANGELOG.md).
+Le CHANGELOG complet (v1.0 → v2.17.3) est dans [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 

@@ -1,7 +1,8 @@
 // ============================================================
 // RlsIdentifier.h — AFFRLS (identification R0/R1/tau1)
 // ============================================================
-// Extrait de BatteryModels.h v1.6.11 (cf. FORK.md) — code INCHANGÉ.
+// Historiquement extrait de BatteryModels.h v1.6.11, corrigé depuis
+// (v1.6.8, v1.6.9 F3/F5/F6, v5.15) — cf. CHANGELOG.md.
 // Aucune dépendance à BatteryModel : estimateur autonome.
 // ============================================================
 
@@ -174,11 +175,17 @@ public:
             Pphi[i] = _cov[i][0] * phi[0] + _cov[i][1] * phi[1] + _cov[i][2] * phi[2];
         }
         float denom = _lambda + phi[0] * Pphi[0] + phi[1] * Pphi[1] + phi[2] * Pphi[2];
-        if (!isfinite(denom) || fabsf(denom) < 1e-9f) return false;
+        if (!isfinite(denom) || fabsf(denom) < 1e-9f) {
+            _yPrev = y; _iPrev = I; _VtPrev = Vt; _hasPrev = true;
+            return false;
+        }
         float K[3] = { Pphi[0] / denom, Pphi[1] / denom, Pphi[2] / denom };
 
         float err = y - (phi[0] * _theta[0] + phi[1] * _theta[1] + phi[2] * _theta[2]);
-        if (!isfinite(err)) return false;
+        if (!isfinite(err)) {
+            _yPrev = y; _iPrev = I; _VtPrev = Vt; _hasPrev = true;
+            return false;
+        }
 
         for (int i = 0; i < 3; i++) _theta[i] += K[i] * err;
 
@@ -386,7 +393,7 @@ public:
     }
 
 private:
-    float    _theta[3]   = {0.5f, 0.0f, 0.95f};
+    float    _theta[3]   = {0.95f, 0.5f, -0.46f};
     float    _cov[3][3]    = {};
     float    _lambda     = 0.98f;
     float    _lambdaMin  = 0.95f;

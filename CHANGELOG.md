@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here.
 
+## [2.17.3] - 2026-12-31 — robustesse (SocEkf, RlsIdentifier, OCV)
+
+### Corrigé
+
+- `SocEkf::setInitialSoC()` : `soc_pct` NaN/Inf n'était pas filtré — `constrain()`
+  renvoie NaN (comparaisons IEEE fausses) et `_init=true`, contaminant le SoC.
+  Garde `isfinite` (ré-ancrage à 50 %).
+- `SocEkf::update()` : `_state[0]` (SoC) n'était pas vérifié `isfinite` après
+  correction (asymétrie vs V1/V2) → `getSoC()` pouvait renvoyer NaN.
+- `ocvTableInterp()` : une tension non finie retombait silencieusement sur
+  `50.0f` (mesure invalide masquée en SoC plausible). Renvoie désormais `NAN` ;
+  l'ordre décroissant de la table est documenté.
+- `RlsIdentifier::update()` : les gardes `denom`/`err` retournaient `false` sans
+  faire avancer le régresseur (`_yPrev/_iPrev`), contrairement aux branches
+  gel et τ hors bornes. Le régresseur avance désormais aussi sur ces cas.
+- `RlsIdentifier` : initialisation membre `_theta = {0.5, 0, 0.95}` incohérente
+  avec `reset()` (`{0.95, 0.5, -0.46}`) → alignée.
+- Commentaires d'en-tête `SocEkf.h`/`RlsIdentifier.h` : « code INCHANGÉ »
+  périmé remplacé par l'historique réel des correctifs.
+
+### Non-régression
+
+Aucune formule modifiée ; comportement identique sur entrées finies. Seules les
+entrées non finies (NaN/Inf) sont désormais rejetées proprement au lieu de
+propager un état corrompu.
+
 ## [2.17.2] - 2026-12-27 — réentrance + doc η
 
 ### Corrigé
